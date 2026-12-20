@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useMemo } from 'react'
+import React, { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { api } from './api.js'
 
 const DEFAULT_FACTORS = {
@@ -35,6 +35,8 @@ export function ProjectProvider({ children }) {
   const [loading, setLoading] = useState(false)
   const [weightsLoading, setWeightsLoading] = useState(false)
   const [hasData, setHasData] = useState(false)
+  const [calculationError, setCalculationError] = useState('')
+  const calculationSequence = useRef(0)
 
   // ── Persistence helpers ────────────────────────────────────────────────────
   const persistCurrent = useCallback(async (projectId, extraSnapshot = {}) => {
@@ -56,6 +58,7 @@ export function ProjectProvider({ children }) {
       await api.saveProject(projectId, payload)
     } catch (err) {
       console.error('persistCurrent failed', err)
+      throw err
     }
   }, [projectName, factors, weights, weightsSource, factorInsights, events, computed])
 
@@ -107,6 +110,7 @@ export function ProjectProvider({ children }) {
 
       if (activeProject) {
         await persistCurrent(activeProject.id, {
+          factors: nextFactors, events: nextEvents, name: nextName,
           weights: res.weights,
           weights_source: res.weightsSource,
           pri: res.pri,
@@ -120,37 +124,33 @@ export function ProjectProvider({ children }) {
     }
   }, [factors, events, projectName, activeProject, persistCurrent])
 
-  const recomputeWithWeights = useCallback(async (nextWeights) => {
-    setLoading(true)
-    try {
-      const res = await api.computeProject({
-        project_name: projectName || 'Untitled Project',
-        factors, events,
-        weights: nextWeights,
-        use_ai_weights: false,
-      })
-      setComputed(res)
-      if (activeProject) {
-        await persistCurrent(activeProject.id, {
-          weights: nextWeights, weights_source: 'manual',
-          pri: res.pri, risk_label: res.risk_label, risk_color: res.risk_color,
-        })
-      }
-      return res
-    } finally {
-      setLoading(false)
-    }
-  }, [factors, events, projectName, activeProject, persistCurrent])
-
   const updateWeights = useCallback((patch) => {
-    setWeights(prev => {
-      const base = prev || DEFAULT_WEIGHTS
-      const next = { ...base, ...patch }
-      setWeightsSource('manual')
-      recomputeWithWeights(next)
-      return next
-    })
-  }, [recomputeWithWeights])
+    setWeights(prev => ({ ...(prev || DEFAULT_WEIGHTS), ...patch }))
+    setWeightsSource('manual')
+  }, [])
+
+  useEffect(() => {
+    if (!hasData) return
+    const sequence = ++calculationSequence.current
+    const timer = setTimeout(async () => {
+      try {
+        const result = await api.computeProject({
+          project_name: projectName, factors, events,
+          weights: weights || DEFAULT_WEIGHTS, use_ai_weights: false,
+        })
+        if (sequence !== calculationSequence.current) return
+        setComputed(result)
+        setCalculationError('')
+        if (activeProject) {
+          await persistCurrent(activeProject.id, {
+            factors, events, weights: result.weights, weights_source: weightsSource,
+            pri: result.pri, risk_label: result.risk_label, risk_color: result.risk_color,
+          })
+        }
+      } catch (err) { if (sequence === calculationSequence.current) setCalculationError(err.message) }
+    }, 250)
+    return () => { clearTimeout(timer); calculationSequence.current += 1 }
+  }, [factors, factorInsights, events, weights, weightsSource, hasData, projectName, activeProject?.id])
 
   const regenerateAIWeights = useCallback(async () => {
     setWeightsLoading(true)
@@ -182,6 +182,15 @@ export function ProjectProvider({ children }) {
       return next
     })
   }, [])
+
+  const attachFactorEvidence = useCallback((key, reference, filename, actor) => {
+    setFactorInsightsState(previous => ({
+      ...previous, [key]: {
+        value: factors[key], origin: 'reviewed_source', source: filename, confidence: 0,
+        reason: reference.excerpt, source_reference: reference, linked_by: actor,
+      },
+    }))
+  }, [factors])
 
   const setFactorsIfDefault = useCallback((aiFactors, insights = null) => {
     setFactors(prev => {
@@ -240,16 +249,16 @@ export function ProjectProvider({ children }) {
     persistCurrent,
 
     // Working state
-    projectName, setProjectName,
+    projectName, setProjectName, attachFactorEvidence,
     factors, setFactors, updateFactors, setFactorsIfDefault, factorInsights,
     events, setEvents, addEvent, addEvents, removeEvent,
     weights, weightsSource, updateWeights, regenerateAIWeights, weightsLoading,
-    computed, loading, hasData,
+    computed, loading, hasData, calculationError,
     recompute, resetProject,
   }), [
     activeCompany, activeProject, loadProjectFromDB, persistCurrent,
-    projectName, factors, factorInsights, events, weights, weightsSource, weightsLoading,
-    computed, loading, hasData,
+    projectName, factors, factorInsights, events, weights, weightsSource, weightsLoading, attachFactorEvidence,
+    computed, loading, hasData, calculationError,
     recompute, resetProject, updateFactors, setFactorsIfDefault, addEvent, addEvents, removeEvent,
     updateWeights, regenerateAIWeights,
   ])

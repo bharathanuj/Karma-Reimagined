@@ -12,7 +12,7 @@ const FACTOR_META = [
 ]
 
 export default function FormulaStrip() {
-  const { weights, weightsSource, updateWeights, regenerateAIWeights, weightsLoading, hasData } = useProject()
+  const { weights, weightsSource, updateWeights, regenerateAIWeights, weightsLoading, hasData, computed } = useProject()
   const [editing, setEditing] = useState(false)
 
   const active = weights || DEFAULT_WEIGHTS
@@ -36,7 +36,7 @@ export default function FormulaStrip() {
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: editing ? 12 : 0 }}>
         <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '1.3px', textTransform: 'uppercase' }}>
-          PRI Formula
+          PRI Formula · {computed?.formula_version || 'pri-v1'}
         </span>
 
         <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: 'ui-monospace, SFMono-Regular, monospace', flex: 1, minWidth: 200 }}>

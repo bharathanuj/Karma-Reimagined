@@ -52,13 +52,13 @@ function VerificationRound({ round }) {
 }
 
 export default function Timeline() {
-  const { events, computed, projectName } = useProject()
+  const { events, computed, projectName, activeProject } = useProject()
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [showTrail, setShowTrail] = useState(false)
 
-  if (!computed) {
+  if (!computed && !activeProject) {
     return (
       <div style={{ padding: '60px 24px', textAlign: 'center' }}>
         <div style={{ fontSize: 32, marginBottom: 12 }}>🕐</div>
@@ -75,8 +75,9 @@ export default function Timeline() {
     try {
       const res = await api.timelineForeaction({
         project_name: projectName || 'Project',
+        project_id: activeProject?.id,
         events,
-        pri: computed.pri,
+        pri: computed?.pri || 5,
       })
       setResult(res)
     } catch (err) {

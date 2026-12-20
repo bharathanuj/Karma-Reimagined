@@ -14,8 +14,8 @@ function ConfidenceBadge({ insight }) {
     <div title={insight.reason} style={{
       display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, cursor: 'help',
     }}>
-      <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--accent)', letterSpacing: '0.5px', textTransform: 'uppercase' }}>AI</span>
-      <span style={{ fontSize: 10, fontWeight: 500, color: 'var(--text-secondary)' }}>{insight.confidence}% confidence</span>
+      <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--accent)', letterSpacing: '0.5px', textTransform: 'uppercase' }}>{insight.origin === 'reviewed_source' ? 'Evidence' : 'AI'}</span>
+      {insight.origin !== 'reviewed_source' && <span style={{ fontSize: 10, fontWeight: 500, color: 'var(--text-secondary)' }}>{insight.confidence}% confidence</span>}
       <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>· {insight.source}</span>
     </div>
   )

@@ -1,8 +1,8 @@
 import React from 'react'
 import { useTheme } from '../ThemeContext.jsx'
 
-const PAGES = ['setup', 'dashboard', 'decision', 'timeline', 'intelligence', 'whatif', 'upload', 'architecture']
-const PAGE_LABELS = ['Setup', 'Dashboard', 'Decision', 'Timeline', 'Intelligence', 'What-If', 'Upload', 'Architecture']
+const PAGES = ['setup', 'dashboard', 'tracker', 'vendors', 'site', 'contracts', 'decision', 'timeline', 'whatif', 'architecture']
+const PAGE_LABELS = ['Setup', 'Dashboard', 'Tracker', 'Vendors', 'Site Updates', 'Contracts & Claims', 'Decision', 'Timeline', 'What-If', 'Architecture']
 
 function AIStatus() {
   const [status, setStatus] = React.useState(null)
@@ -107,7 +107,7 @@ export default function Nav({ activePage, onNavigate, onToggleSidebar }) {
           cursor: 'pointer',
           fontFamily: 'inherit',
         }}>
-          Companies
+          Workspace
         </button>
       </div>
     </nav>
