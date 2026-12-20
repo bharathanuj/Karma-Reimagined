@@ -28,21 +28,19 @@ Use only backend/.env for credentials. Leave unused providers blank. Restart the
 
 ```dotenv
 LLM_PRIMARY_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_PRIMARY_MODEL=gemini-3.1-flash-lite
+LLM_FALLBACK_BASE_URL=https://openrouter.ai/api/v1
+LLM_FALLBACK_MODEL=openrouter/free
 LLM_PRIMARY_API_KEY=
-LLM_PRIMARY_MODEL=gemini-2.5-flash
-LLM_FALLBACK_BASE_URL=https://api.groq.com/openai/v1
 LLM_FALLBACK_API_KEY=
-LLM_FALLBACK_MODEL=llama-3.3-70b-versatile
-LLM_LOCAL_BASE_URL=http://localhost:11434/v1
-LLM_LOCAL_MODEL=gemma3:4b
-LLM_LOCAL_TIMEOUT=30
-CACHE_ENABLED=true
+LLM_CLOUD_ONLY=true
 DEMO_MODE=false
+CACHE_ENABLED=true
 ```
 
-For local-only use, leave both hosted keys blank, start Ollama and run `ollama pull gemma3:4b`. Choose a vision model for PDF page images. To use OpenRouter set the appropriate URL to `https://openrouter.ai/api/v1` and supply its key and exact model ID. A provider may refuse file types, impose smaller context limits or bill for file processing. Only configure providers approved to receive project data. A retry or fallback may send the same data to several providers.
+Add either cloud key in backend/.env and restart FastAPI. Use a Gemini project eligible for the free tier with billing disabled. OpenRouter's free router rotates among free models. For comparable benchmark runs, pin a model and use the same provider for both methods. Direct PDF uses Gemini's native API or explicitly requests OpenRouter's native engine to avoid its billed OCR fallback. The OpenRouter model must support native PDF input. Send only documents approved for the selected provider.
 
-See the [Gemini compatibility guide](https://ai.google.dev/gemini-api/docs/openai), [Groq endpoint](https://console.groq.com/docs/openai), [Ollama structured output guide](https://docs.ollama.com/capabilities/structured-outputs) and [OpenRouter PDF guide](https://openrouter.ai/docs/guides/overview/multimodal/pdfs).
+See [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing), [Gemini PDF inputs](https://ai.google.dev/gemini-api/docs/document-processing) and the [OpenRouter PDF guide](https://openrouter.ai/docs/guides/overview/multimodal/pdfs).
 
 ## Architecture
 
@@ -57,20 +55,19 @@ flowchart TD
   Tasks --> Gateway[LLM gateway and Pydantic validation]
   Gateway --> Cache[(llm_cache)]
   Gateway --> Offline[Demo only: exact recorded responses]
-  Gateway --> Primary --> Fallback --> Local[Local Ollama]
-  Local --> Unavailable[AI analysis unavailable]
+  Gateway --> Primary --> Fallback --> Unavailable[AI analysis unavailable]
 ```
 
 PRI uses fixed Python scoring for a given set of factors and weights. Optional AI weights are validated before scoring. If generation fails the initial calculation uses default weights. Users can adjust them manually. The timeline runs an analyst and a separate verifier for up to four rounds. Only validated verdicts can approve an analysis.
 
-The gateway checks matching cached entries for configured models before making a live call. Each provider has two attempts with a 30-second timeout per request and short backoff. On slow CPUs set LLM_LOCAL_TIMEOUT=180 to extend only the local request timeout. Invalid JSON triggers repair on the remaining attempt. The status badge shows the last response source across this API process. GET /api/ai/status exposes configuration availability, last sanitized error and cache hits divided by cache-enabled requests. Availability means configured, without a paid probe. The SQLite file backend/karma.db contains project data and cached responses. Protect it like the original documents.
+The gateway checks matching cached entries for configured models before making a live call. Each provider has two attempts with a 30-second timeout per request and short backoff. Invalid JSON triggers repair on the remaining attempt. The status badge shows the last response source across this API process. GET /api/ai/status exposes configuration availability, last sanitized error and cache hits divided by cache-enabled requests. Availability means configured, without a paid probe. The SQLite file backend/karma.db contains project data and cached responses. Protect it like the original documents.
 
 ## Upload methods
 
 Select a method on Setup or Upload before dropping a file. The multipart POST /api/document/process accepts file and method. The default is hybrid. Both return the existing dashboard response shape and only supported factors should be populated. The dashboard applies returned values to untouched defaults and adds extracted events. Use the benchmark below for comparisons to avoid double updates.
 
 * **hybrid** reads UTF-8 TXT/CSV, DOCX body paragraphs and tables, XLSX cells with saved values, and PDF text. Sparse PDF pages and pages with external objects also go to a vision model. Office drawings, embedded charts and formulas without saved results may be missed. Evidence summaries reduce text over 6,000 characters before final extraction. Limits are 8 MiB per file, 40 MiB expanded Office data, 72,000 extracted characters, 60 PDF pages and 12 vision pages. Split larger inputs.
-* **direct** sends the original PDF, DOCX or XLSX bytes as a base64 file part to a hosted chat endpoint supporting that format. Local Ollama does not accept those parts. UTF-8 TXT/CSV goes directly as full text up to 6,000 characters. Direct mode bypasses local document parsing and summarization. For short text the two paths use essentially the same source, so a comparison on text cannot establish PDF or Office accuracy. Provider support for one file type does not imply support for others.
+* **direct** sends the original PDF, DOCX or XLSX bytes as a base64 file part to a hosted chat endpoint supporting that format. The documented Gemini and OpenRouter paths accept direct PDF only. For Word and Excel use hybrid or export to PDF. UTF-8 TXT/CSV goes directly as full text up to 6,000 characters. Direct mode bypasses local document parsing and summarization. For short text the two paths use essentially the same source, so a comparison on text cannot establish PDF or Office accuracy. Provider support for one file type does not imply support for others.
 
 ## Measure extraction accuracy
 
@@ -80,7 +77,7 @@ Prepare a held-out, representative set with human-reviewed labels before running
 [{"file":"report.pdf","expected":{"material_delay_days":7,"rfis_pending":3,"vendor_payment_pending":false,"weather_disruption_days":null}}]
 ```
 
-Use integers for material_delay_days (0–20), rfis_pending (0–20), labour_strength_pct (40–120), weather_disruption_days (0–10), equipment_downtime_pct (0–100) and safety_incident_rate (0 low, 1 medium, 2 high). Use a boolean for vendor_payment_pending. Explicit null means a reviewer confirmed absence. Omit unreviewed fields.
+Use integers for material_delay_days (0–20), rfis_pending (0–20), labour_strength_pct (40–120), weather_disruption_days (0–10), equipment_downtime_pct (0–100) and safety_incident_rate (0 low, 1 medium, 2 high). Use a boolean for vendor_payment_pending. Ask a reviewer to enter expected values from the source document before seeing model results. Explicit null means the reviewer confirmed absence. Omit unreviewed fields. Keep a page, row, or section reference alongside each reviewed value in your review notes.
 
 ```powershell
 backend\.venv\Scripts\python.exe scripts/compare_extraction.py private/labels.json

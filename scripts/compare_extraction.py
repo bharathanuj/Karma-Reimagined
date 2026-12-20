@@ -14,9 +14,11 @@ def main():
     os.environ.update(CACHE_ENABLED="false", RECORD_DEMO="false")
     from evaluation import evaluate
     from report import render
-    from llm_gateway import _enabled
+    from llm_gateway import _enabled, _providers
     if _enabled("DEMO_MODE"):
         parser.error("Disable DEMO_MODE for a live evaluation")
+    if not list(_providers()):
+        parser.error("Configure a live provider in backend/.env before running the benchmark")
     cases = json.loads(args.manifest.read_text(encoding="utf8"))
     if not cases:
         parser.error("Supply at least one document")

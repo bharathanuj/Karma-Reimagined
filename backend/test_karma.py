@@ -193,3 +193,38 @@ class Tests(unittest.TestCase):
                             files={"file":("site.pdf",b"content")})
             self.assertEqual(r.status_code,503)
             sdk.assert_not_called()
+
+    @patch.dict(os.environ, {"LLM_CLOUD_ONLY":"true", "LLM_LOCAL_MODEL":"installed"}, clear=True)
+    def test_cloud_only_skips_local(self):
+        self.assertEqual(list(gateway._providers()), [])
+
+    @patch.dict(os.environ, {"LLM_PRIMARY_BASE_URL":"https://generativelanguage.googleapis.com/v1beta/openai/",
+                             "LLM_PRIMARY_MODEL":"gemini-test", "LLM_PRIMARY_API_KEY":"test"}, clear=True)
+    def test_gemini_direct_pdf(self):
+        with patch.object(httpx, "post") as send:
+            send.return_value = httpx.Response(
+                200, request=httpx.Request("POST", "https://generativelanguage.googleapis.com"),
+                json={"candidates":[{"content":{"parts":[{"text":'{"analysis":"ok"}'}]}}]})
+            result = gateway.generate("test", [{"role":"user","content":[
+                {"type":"text","text":"Review"},
+                {"type":"file","file":{"file_data":"data:application/pdf;base64,YWJj"}}
+            ]}], main.schemas.ScenarioResult)
+        self.assertEqual(result["analysis"], "ok")
+        self.assertTrue(send.call_args.args[0].endswith("/gemini-test:generateContent"))
+        self.assertEqual(send.call_args.kwargs["json"]["contents"][0]["parts"][1]["inlineData"]["data"], "YWJj")
+
+    @patch.dict(os.environ, {"LLM_FALLBACK_BASE_URL":"https://openrouter.ai/api/v1",
+                             "LLM_FALLBACK_MODEL":"openrouter/free", "LLM_FALLBACK_API_KEY":"test"}, clear=True)
+    def test_openrouter_pdf_forces_native_parser(self):
+        import json
+        sent = []
+
+        def send(client, request, **kwargs):
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, request=request, json={"choices":[{"message":{"content":"ok"}}]})
+
+        with patch.object(httpx.Client, "send", send):
+            gateway.generate("test", [{"role":"user","content":[
+                {"type":"file","file":{"file_data":"data:application/pdf;base64,YWJj"}}
+            ]}])
+        self.assertEqual(sent[0]["plugins"], [{"id":"file-parser", "pdf":{"engine":"native"}}])
