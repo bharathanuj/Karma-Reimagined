@@ -39,6 +39,7 @@ function ConfidenceBar({ confidence }) {
 export default function Upload({ onNavigate }) {
   const { addEvents, setFactorsIfDefault } = useProject()
   const [file, setFile] = useState(null)
+  const [method, setMethod] = useState('hybrid')
   const [stage, setStage] = useState('idle')  // idle | analysing | done | error
   const [error, setError] = useState('')
   const [analysis, setAnalysis] = useState(null)
@@ -62,7 +63,7 @@ export default function Upload({ onNavigate }) {
     setFactorsApplied(false)
 
     try {
-      const res = await api.processDocument(f)
+      const res = await api.processDocument(f, method)
       setAnalysis(res)
       setStage('done')
 
@@ -80,7 +81,7 @@ export default function Upload({ onNavigate }) {
       setStage('error')
       setError(err.message)
     }
-  }, [addEvents, setFactorsIfDefault])
+  }, [addEvents, setFactorsIfDefault, method])
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop, multiple: false })
 
@@ -91,6 +92,17 @@ export default function Upload({ onNavigate }) {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, alignItems: 'start' }}>
         <Card>
           <SectionTitle style={{ marginBottom: 14 }}>Document Upload</SectionTitle>
+          <label style={{display:'block', marginBottom:12, fontSize:13}}>
+            Extraction method{' '}
+            <select value={method} disabled={stage === 'analysing'} onChange={e => setMethod(e.target.value)}>
+              <option value="hybrid">Hybrid · local reading + AI</option>
+              <option value="direct">Direct AI · send original file</option>
+            </select>
+          </label>
+          <p style={{fontSize:12, color:'var(--text-muted)'}}>
+            {method === 'direct' ? 'Sends the entire file to configured providers. Requires file support.'
+              : 'Sends extracted text and PDF page images to configured providers.'}
+          </p>
           <div {...getRootProps()} style={{
             border: `2px dashed ${isDragActive ? 'rgba(56,189,248,0.6)' : 'rgba(255,255,255,0.12)'}`,
             borderRadius: 10, padding: '32px 20px', textAlign: 'center', cursor: 'pointer',

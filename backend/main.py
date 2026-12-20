@@ -1,3 +1,6 @@
+import documents
+from typing import Literal
+from fastapi import Form
 from pri import RiskFactors, DEFAULT_WEIGHTS, compute_pri
 import schemas
 import json
@@ -94,7 +97,7 @@ def ai_suggest_weights(project_name: str, f: RiskFactors) -> dict:
     """
     prompt = f"""You are Project Karma's risk-weighting engine.
 
-Project: {project_name}
+Project: {project_name[:200]}
 
 Current factor readings:
 - Material delivery delay: {f.material_delay_days} days
@@ -133,7 +136,7 @@ def ai_infer_factors(project_name: str, context_text: str, source_label: str = "
     """
     prompt = f"""You are Project Karma's risk-extraction engine.
 
-Project: {project_name}
+Project: {project_name[:200]}
 Source text: {context_text[:3000]}
 
 Infer realistic Risk Factor values for this project based on the text above. Omit unsupported factors. Never infer safe defaults.
@@ -455,7 +458,7 @@ def analyse_simulation(req: SimulationRequest):
     f = req.factors
     prompt = f"""You are Project Karma, an AI risk engine for infrastructure megaprojects.
 
-Project: {req.project_name}
+Project: {req.project_name[:200]}
 Computed PRI: {pri_data['pri']}/100 ({pri_data['label']})
 Factor breakdown: {pri_data['breakdown']}
 
@@ -475,86 +478,23 @@ Give a sharp 3-sentence foreaction: what this scenario tells us, the most critic
 
 @app.post("/api/document/analyse")
 def analyse_document(req: DocumentAnalysisRequest):
-    base_prompt = f"""You are Project Karma, an AI risk engine for infrastructure megaprojects.
-
-Uploaded document: "{req.filename}"
-Content: {req.content[:3000]}
-
-Analyse for infrastructure risk signals, extract structured events, AND infer Risk Factor slider values from the document content. For each inferred factor, give a confidence score and a one-sentence reason citing the specific detail in the document that drove your estimate. Omit unsupported factors. Never infer safe defaults.
-
-CRITICAL: Respond with ONLY raw JSON. No markdown code fences, no commentary before or after, no explanation. The very first character of your response must be {{ and the very last character must be }}.
-
-JSON shape:
-{{
-  "summary": "2-3 sentence risk summary",
-  "signals": [
-    {{"category": "Schedule|Cost|Safety|Quality|Contract", "description": "signal text", "severity": "High|Medium|Low"}}
-  ],
-  "extracted_events": [
-    {{"date": "DD Mon YYYY or Unknown", "title": "short title", "description": "detail", "category": "Material|Safety|Labour|RFI|Weather|Equipment|Vendor", "severity": "Low|Medium|High"}}
-  ],
-  "inferred_factors": {{
-    "material_delay_days": {{"value": integer 0-20, "confidence": integer 0-100, "reason": "one sentence"}},
-    "rfis_pending": {{"value": integer 0-20, "confidence": integer 0-100, "reason": "one sentence"}},
-    "labour_strength_pct": {{"value": integer 40-120, "confidence": integer 0-100, "reason": "one sentence"}},
-    "weather_disruption_days": {{"value": integer 0-10, "confidence": integer 0-100, "reason": "one sentence"}},
-    "equipment_downtime_pct": {{"value": integer 0-100, "confidence": integer 0-100, "reason": "one sentence"}},
-    "safety_incident_rate": {{"value": integer 0=Low 1=Medium 2=High, "confidence": integer 0-100, "reason": "one sentence"}},
-    "vendor_payment_pending": {{"value": true or false, "confidence": integer 0-100, "reason": "one sentence"}}
-  }},
-  "pri_impact": "High|Medium|Low",
-  "recommended_action": "single most important action"
-}}"""
-
-    result = ask("document", base_prompt, schemas.DocumentRiskExtraction)
-    result["inferred_factors"], result["factor_insights"] = split_factors(
-        result["inferred_factors"], req.filename)
-    return result
+    return documents.analyse(req.filename, text=req.content)
 
 
 @app.post("/api/document/upload")
-async def upload_document(file: UploadFile = File(...)):
-    allowed = {"pdf", "docx", "xlsx", "csv", "txt"}
-    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
-    if ext not in allowed:
-        raise HTTPException(status_code=400, detail=f"Unsupported file type: .{ext}")
-
-    content_bytes = await file.read()
-    size_kb = round(len(content_bytes) / 1024, 1)
-
-    if ext in {"txt", "csv"}:
-        text_content = content_bytes.decode("utf-8", errors="ignore")
-    else:
-        text_content = f"[Binary file: {file.filename}, {size_kb} KB — filename and metadata used for analysis.]"
-
-    return {"filename": file.filename, "size_kb": size_kb, "ext": ext, "content": text_content}
+def upload_document(file: UploadFile = File(...)):
+    data = file.file.read(documents.MAX_SIZE + 1)
+    name = file.filename or ""
+    return {"filename": name, "size_kb": round(len(data)/1024, 1),
+            "ext": documents.check_file(name, data), "content": documents.read_text(name, data)}
 
 
 @app.post("/api/document/process")
-async def process_document(file: UploadFile = File(...)):
-    """
-    Combined upload + analyse in a single round trip — this is what powers the
-    'no manual Analyse click' flow. The frontend calls this once on file drop and
-    gets back everything: summary, signals, events, AND per-factor confidence/reason,
-    ready to auto-apply to the dashboard immediately.
-    """
-    allowed = {"pdf", "docx", "xlsx", "csv", "txt"}
-    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
-    if ext not in allowed:
-        raise HTTPException(status_code=400, detail=f"Unsupported file type: .{ext}")
-
-    content_bytes = await file.read()
-    size_kb = round(len(content_bytes) / 1024, 1)
-
-    if ext in {"txt", "csv"}:
-        text_content = content_bytes.decode("utf-8", errors="ignore")
-    else:
-        text_content = f"[Binary file: {file.filename}, {size_kb} KB — filename and metadata used for analysis.]"
-
-    analysis = analyse_document(DocumentAnalysisRequest(filename=file.filename, content=text_content))
-    analysis["filename"] = file.filename
-    analysis["size_kb"] = size_kb
-    return analysis
+def process_document(file: UploadFile = File(...), method: Literal["hybrid", "direct"] = Form("hybrid")):
+    data = file.file.read(documents.MAX_SIZE + 1)
+    name = file.filename or ""
+    result = documents.process(name, data, method)
+    return dict(result, filename=name, size_kb=round(len(data)/1024, 1))
 
 
 # ── Multi-Agent Cascade Verification Loop ────────────────────────────────────────
@@ -568,16 +508,16 @@ MAX_VERIFICATION_ROUNDS = 4
 
 
 def agent_analyst(project_name: str, pri: int, events_text: str, critique: str | None = None) -> str:
-    revision_note = f"\n\nA reviewer raised this critique of your previous analysis — revise to address it directly:\n{critique}" if critique else ""
+    revision_note = f"\n\nA reviewer raised this critique of your previous analysis — revise to address it directly:\n{critique[:1200]}" if critique else ""
     prompt = f"""You are the ANALYST agent in Project Karma's risk engine.
 
-Project: {project_name}
+Project: {project_name[:200]}
 Current PRI: {pri}/100
 
 Events recorded so far:
-{events_text}
+{events_text[-5000:]}
 
-Provide a cascade analysis in 2-4 sentences: what chain of events drove the risk, and what single intervention would have prevented it. Be specific — cite the actual events given, do not invent details not present above.{revision_note}
+Provide a cascade analysis in 2-4 sentences: what consequences might follow, what chain of events drove the risk, and what single intervention would have prevented it. Be specific — cite the actual events given, do not invent details not present above.{revision_note}
 
 Return the analysis in the JSON analysis field."""
     return ask("analyst", prompt, schemas.TimelineAnalysis)["analysis"]
@@ -586,11 +526,11 @@ Return the analysis in the JSON analysis field."""
 def agent_verifier(project_name: str, pri: int, events_text: str, analysis: str) -> dict:
     prompt = f"""You are the VERIFIER agent in Project Karma's risk engine. Your job is adversarial review — be skeptical, not polite.
 
-Project: {project_name}
+Project: {project_name[:200]}
 Current PRI: {pri}/100
 
 Source events:
-{events_text}
+{events_text[-5000:]}
 
 Analyst's cascade analysis to review:
 "{analysis}"

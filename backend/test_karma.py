@@ -97,3 +97,33 @@ class Tests(unittest.TestCase):
             with self.assertRaises(gateway.HTTPException):
                 gateway.generate("other",[])
             sdk.assert_not_called()
+
+    def test_documents(self):
+        import documents as d
+        from io import BytesIO
+        from docx import Document
+        from openpyxl import Workbook
+        doc = Document()
+        doc.add_table(1,1).cell(0,0).text = "delay 8"
+        book = Workbook()
+        book.active.append(["delay 8"])
+        for obj, ext in [(doc,"docx"),(book,"xlsx")]:
+            stream = BytesIO()
+            obj.save(stream)
+            self.assertIn("delay 8", d.read_text("x."+ext, stream.getvalue()))
+        with patch.object(d, "generate", return_value={"inferred_factors":{}}) as gen:
+            with TestClient(main.app) as c:
+                for method in ("direct", "hybrid"):
+                    r = c.post("/api/document/process",files={"file":("x.txt",b"abc")},data={"method":method})
+                    self.assertEqual(r.status_code,200)
+                    self.assertEqual(gen.call_args.args[0],"document_"+method)
+                    if method == "direct":
+                        self.assertEqual(gen.call_args.args[1][0]["content"][1]["file"]["file_data"],"data:text/plain;base64,YWJj")
+
+    def test_timeline(self):
+        with patch.object(main,"generate",side_effect=[{"analysis":"a"},{"approved":False,"critique":"review","confidence":20},
+                                                       {"analysis":"b"},{"approved":True,"critique":"ok","confidence":90}]) as gen:
+            result = main.timeline_foreaction(main.TimelineRequest(pri=50,events=[]))
+            self.assertEqual(result["rounds_used"],2)
+            self.assertEqual([c.args[0] for c in gen.call_args_list],["analyst","verifier"]*2)
+            self.assertIn("review",gen.call_args_list[2].args[1][0]["content"])
