@@ -1,10 +1,6 @@
-import os
 import re
 import json
-from pathlib import Path
-from dotenv import load_dotenv
-
-from openai import OpenAI
+from llm_gateway import generate
 from fastapi import FastAPI, HTTPException, UploadFile, File, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -14,14 +10,6 @@ from db import (
     Company, DocumentHistory, Event as DBEvent, Project, SessionLocal,
     company_to_dict, get_db, init_db, project_to_dict,
 )
-
-load_dotenv(Path(__file__).with_name(".env"))
-api_key = os.getenv("OLLAMA_API_KEY", "").strip()
-client = OpenAI(
-    base_url="https://ollama.com/v1",
-    api_key=api_key,
-) if api_key else None
-MODEL = "gpt-oss:20b-cloud"
 
 app = FastAPI(title="Project Karma API", version="3.0.0")
 
@@ -183,7 +171,7 @@ Respond with ONLY raw JSON, first character {{ and last character }}, no markdow
 {{"material": number, "safety": number, "labour": number, "rfi": number, "weather": number, "equipment": number, "vendor": number}}"""
 
     try:
-        raw = strip_json_fences(ask(prompt, max_tokens=400))
+        raw = strip_json_fences(ask("weights", prompt))
         match = re.search(r"\{.*\}", raw, re.DOTALL)
         candidate = match.group(0) if match else raw
         weights = json.loads(candidate)
@@ -251,7 +239,7 @@ Respond with ONLY raw JSON, first character {{ and last character }}, no markdow
     }
 
     try:
-        raw = strip_json_fences(ask(prompt, max_tokens=700))
+        raw = strip_json_fences(ask("risk", prompt))
         match = re.search(r"\{.*\}", raw, re.DOTALL)
         candidate = match.group(0) if match else raw
         parsed = json.loads(candidate)
@@ -352,39 +340,8 @@ def derive_recommendations(f: RiskFactors) -> list[dict]:
     return recs or [{"text": "Continue standard monitoring cadence", "priority": "Ongoing · PMO"}]
 
 
-# ── Ollama helper ──────────────────────────────────────────────────────────────
-
-def ask(prompt: str, max_tokens: int = 1200) -> str:
-    """
-    gpt-oss:20b-cloud is a reasoning model — it spends tokens on internal
-    chain-of-thought before writing the final answer. Two things matter here:
-    1. max_tokens must be generous enough to cover reasoning + final answer,
-       or the response gets cut off mid-thought with empty/partial content.
-    2. reasoning_effort kept low so more of the budget goes to the actual
-       answer rather than deliberation.
-    """
-    if client is None:
-        raise HTTPException(503, "Set OLLAMA_API_KEY in backend/.env and restart the API to enable AI.")
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=[{"role": "user", "content": prompt}],
-        max_tokens=max_tokens,
-        temperature=0.4,
-        extra_body={"reasoning_effort": "low"},
-    )
-    choice = response.choices[0]
-    content = (choice.message.content or "").strip()
-
-    # Some reasoning models put output in a separate field when content is empty
-    if not content:
-        reasoning = getattr(choice.message, "reasoning", None) or getattr(choice.message, "reasoning_content", None)
-        if reasoning:
-            content = reasoning.strip()
-
-    if not content:
-        raise RuntimeError("Model returned an empty response — try again or check Ollama Cloud status.")
-
-    return content
+def ask(task, prompt):
+    return generate(task, [{"role": "user", "content": prompt}])
 
 
 def strip_json_fences(raw: str) -> str:
@@ -623,7 +580,7 @@ Current inputs:
 
 Give a sharp 3-sentence foreaction: what this scenario tells us, the most critical risk driver, and the single most important action in the next 48 hours. Direct, specific, infrastructure domain language. No preamble."""
 
-    return {"analysis": ask(prompt), "pri": pri_data["pri"], "risk_label": pri_data["label"]}
+    return {"analysis": ask("scenario", prompt), "pri": pri_data["pri"], "risk_label": pri_data["label"]}
 
 
 @app.post("/api/document/analyse")
@@ -670,7 +627,7 @@ JSON shape:
     required_factors = set(bounds.keys()) | {"vendor_payment_pending"}
 
     def try_parse(prompt: str) -> dict:
-        raw = strip_json_fences(ask(prompt))
+        raw = strip_json_fences(ask("document", prompt))
         # Some models still wrap with stray text — extract the outermost { ... } block
         match = re.search(r"\{.*\}", raw, re.DOTALL)
         candidate = match.group(0) if match else raw
@@ -799,7 +756,7 @@ Events recorded so far:
 Provide a cascade analysis in 2-4 sentences: what chain of events drove the risk, and what single intervention would have prevented it. Be specific — cite the actual events given, do not invent details not present above.{revision_note}
 
 Output only the analysis text, no preamble, no labels."""
-    return ask(prompt)
+    return ask("analyst", prompt)
 
 
 def agent_verifier(project_name: str, pri: int, events_text: str, analysis: str) -> dict:
@@ -824,7 +781,7 @@ Return ONLY this JSON, no markdown fences. First character must be {{ and last m
   "critique": "if not approved, specific actionable critique the analyst must address. If approved, brief note on why it passes.",
   "confidence": 0-100
 }}"""
-    raw = strip_json_fences(ask(prompt))
+    raw = strip_json_fences(ask("verifier", prompt))
     match = re.search(r"\{.*\}", raw, re.DOTALL)
     candidate = match.group(0) if match else raw
     try:

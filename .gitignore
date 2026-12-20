@@ -5,3 +5,7 @@ karma.db*
 node_modules/
 dist/
 *.log
+
+.vscode/
+backend/demo_fixtures/*.json
+private/
