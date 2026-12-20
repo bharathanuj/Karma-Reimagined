@@ -70,3 +70,18 @@ class Tests(unittest.TestCase):
         f.rfis_pending = 20
         f.equipment_downtime_pct = 100
         self.assertEqual(compute_pri(f)["pri"], 98)
+
+    @patch.dict(os.environ, {"CACHE_ENABLED":"true", "LLM_LOCAL_MODEL":"test"}, clear=True)
+    def test_cache(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        engine = create_engine("sqlite://")
+        gateway.LLMCache.__table__.create(engine)
+        with patch.object(gateway, "SessionLocal", sessionmaker(engine)):
+            key = gateway._key("test", "test", [], None)
+            self.assertIsNone(gateway._read(key, None))
+            gateway._save(key, "local", "cached")
+            self.assertEqual(gateway.generate("test", []), "cached")
+            self.assertIsNone(gateway._read(gateway._key("test","other",[],None), None))
+            os.environ["CACHE_ENABLED"] = "false"
+            self.assertIsNone(gateway._read(key, None))

@@ -159,3 +159,11 @@ def company_to_dict(c: Company) -> dict:
         "created_at": c.created_at.isoformat(),
         "project_count": len(c.projects),
     }
+
+
+class LLMCache(Base):
+    __tablename__ = "llm_cache"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    response_json: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
