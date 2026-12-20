@@ -18,6 +18,9 @@ load_dotenv(Path(__file__).with_name(".env"))
 log = logging.getLogger("uvicorn.error")
 
 
+_fixtures = Path(__file__).with_name("demo_fixtures")
+
+
 def _providers():
     for role in ("primary", "fallback", "local"):
         prefix = "LLM_" + role.upper() + "_"
@@ -25,7 +28,7 @@ def _providers():
         url = os.getenv(prefix + "BASE_URL") or ("http://localhost:11434/v1" if local else "")
         key = "ollama" if local else os.getenv(prefix + "API_KEY")
         model = os.getenv(prefix + "MODEL")
-        if url and key and model:
+        if model and ((url and key) or _enabled("DEMO_MODE")):
             yield role, url, key, model
 
 
@@ -76,9 +79,16 @@ def generate(task, messages, response_schema=None, temperature=0.2) -> dict | st
         if cached is not None:
             log.info("task=%s provider=cache", task)
             return cached
+    fixture = _fixtures / (_key(task, "", messages, response_schema) + ".json")
+    if _enabled("DEMO_MODE"):
+        try:
+            record = json.loads(fixture.read_text(encoding="utf8"))
+            result = _validate(record["response"], response_schema)
+            log.info("task=%s provider=demo", task)
+            return result
+        except (OSError, ValueError, KeyError, TypeError):
+            raise HTTPException(503, "AI analysis unavailable. No matching recorded response.")
     for role, url, key, model in providers:
-        if _enabled("DEMO_MODE"):
-            continue
         conversation = messages
         for attempt in range(2):
             try:
@@ -92,6 +102,10 @@ def generate(task, messages, response_schema=None, temperature=0.2) -> dict | st
                 if response_schema:
                     raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", result, flags=re.I)
                     result = response_schema.model_validate_json(raw).model_dump(exclude_none=True)
+                if _enabled("RECORD_DEMO"):
+                    _fixtures.mkdir(exist_ok=True)
+                    record = dict(task=task, provider=role, model=model, response=result)
+                    fixture.write_text(json.dumps(record, indent=2), encoding="utf8")
                 _save(_key(task, model, messages, response_schema), role, result)
                 log.info("task=%s provider=%s", task, role)
                 return result

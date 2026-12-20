@@ -85,3 +85,15 @@ class Tests(unittest.TestCase):
             self.assertIsNone(gateway._read(gateway._key("test","other",[],None), None))
             os.environ["CACHE_ENABLED"] = "false"
             self.assertIsNone(gateway._read(key, None))
+
+    @patch.dict(os.environ, {"DEMO_MODE":"true", "LLM_LOCAL_MODEL":"test"}, clear=True)
+    def test_replay(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory(dir=".") as folder, patch.object(gateway, "_fixtures", Path(folder)), patch.object(gateway,"OpenAI") as sdk:
+            key = gateway._key("test","",[],None)
+            (Path(folder) / (key+".json")).write_text('{"response":"recorded"}')
+            self.assertEqual(gateway.generate("test",[]), "recorded")
+            with self.assertRaises(gateway.HTTPException):
+                gateway.generate("other",[])
+            sdk.assert_not_called()
