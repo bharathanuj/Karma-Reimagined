@@ -1,5 +1,7 @@
 # Project KARMA
 
+The activity workspace now connects approved schedules, retained source documents, vendors, site evidence, contract reviews and separate What-If scenarios. Start by creating or loading a project with **Workspace** in the header, then upload its schedule, contract and DPR in Setup. See [the implementation guide](docs/architecture-implementation.md) for the four-stage workflow, verification commands and local prototype limits.
+
 KARMA tracks construction risk factors, project history and timeline events. The Python PRI engine works without AI. Model output is advisory and can be wrong. Review extracted evidence before making decisions.
 
 ## Run locally on Windows
