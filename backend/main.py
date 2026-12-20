@@ -1,4 +1,4 @@
-import re
+import schemas
 import json
 from llm_gateway import generate
 from fastapi import FastAPI, HTTPException, UploadFile, File, Depends
@@ -171,24 +171,8 @@ Respond with ONLY raw JSON, first character {{ and last character }}, no markdow
 {{"material": number, "safety": number, "labour": number, "rfi": number, "weather": number, "equipment": number, "vendor": number}}"""
 
     try:
-        raw = strip_json_fences(ask("weights", prompt))
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        candidate = match.group(0) if match else raw
-        weights = json.loads(candidate)
-
-        required = {"material", "safety", "labour", "rfi", "weather", "equipment", "vendor"}
-        if not required.issubset(weights.keys()):
-            raise ValueError("missing keys")
-
-        weights = {k: float(weights[k]) for k in required}
-        total = sum(weights.values())
-        if total <= 0:
-            raise ValueError("non-positive total")
-
-        # normalise to sum exactly 100 in case the model drifted slightly
-        weights = {k: round(v / total * 100, 1) for k, v in weights.items()}
-        return weights
-    except Exception:
+        return ask("weights", prompt, schemas.Weights)
+    except HTTPException:
         return dict(DEFAULT_WEIGHTS)
 
 
@@ -210,7 +194,7 @@ def ai_infer_factors(project_name: str, context_text: str, source_label: str = "
 Project: {project_name}
 Source text: {context_text[:3000]}
 
-Infer realistic Risk Factor values for this project based on the text above. If the text gives no signal for a factor, use a neutral/safe default (0 for delay/downtime fields, 100 for labour strength, 0=Low for safety, false for vendor payment) and set its confidence low (around 30) with reason "No signal found in source".
+Infer realistic Risk Factor values for this project based on the text above. Omit unsupported factors. Never infer safe defaults.
 
 For factors WITH signal in the text, set confidence higher (60-95) and give a one-sentence reason citing the specific detail from the text that drove your estimate.
 
@@ -225,47 +209,14 @@ Respond with ONLY raw JSON, first character {{ and last character }}, no markdow
   "vendor_payment_pending": {{"value": true or false, "confidence": integer 0-100, "reason": "one sentence"}}
 }}"""
 
-    required = {"material_delay_days", "rfis_pending", "labour_strength_pct",
-                "weather_disruption_days", "equipment_downtime_pct",
-                "safety_incident_rate", "vendor_payment_pending"}
+    entries = ask("risk", prompt, schemas.RiskAssessmentResult)
+    factors, insights = split_factors(entries, source_label)
+    return {"factors": factors, "insights": insights}
 
-    bounds = {
-        "material_delay_days": (0, 20, int),
-        "rfis_pending": (0, 20, int),
-        "labour_strength_pct": (40, 120, int),
-        "weather_disruption_days": (0, 10, int),
-        "equipment_downtime_pct": (0, 100, int),
-        "safety_incident_rate": (0, 2, int),
-    }
 
-    try:
-        raw = strip_json_fences(ask("risk", prompt))
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        candidate = match.group(0) if match else raw
-        parsed = json.loads(candidate)
-
-        if not required.issubset(parsed.keys()):
-            raise ValueError("missing keys")
-
-        factors = {}
-        insights = {}
-        for key in required:
-            entry = parsed[key]
-            confidence = max(0, min(100, int(entry.get("confidence", 50))))
-            reason = str(entry.get("reason", ""))[:200]
-
-            if key == "vendor_payment_pending":
-                value = bool(entry["value"])
-            else:
-                lo, hi, cast = bounds[key]
-                value = max(lo, min(hi, cast(entry["value"])))
-
-            factors[key] = value
-            insights[key] = {"value": value, "confidence": confidence, "reason": reason, "source": source_label}
-
-        return {"factors": factors, "insights": insights}
-    except Exception:
-        return {"factors": {}, "insights": {}}
+def split_factors(entries, source):
+    return ({k: entry["value"] for k, entry in entries.items()},
+            {k: dict(entry, source=source) for k, entry in entries.items()})
 
 
 def derive_risk_bars(f: RiskFactors) -> dict:
@@ -340,17 +291,9 @@ def derive_recommendations(f: RiskFactors) -> list[dict]:
     return recs or [{"text": "Continue standard monitoring cadence", "priority": "Ongoing · PMO"}]
 
 
-def ask(task, prompt):
-    return generate(task, [{"role": "user", "content": prompt}])
+def ask(task, prompt, schema):
+    return generate(task, [{"role": "user", "content": prompt}], schema)
 
-
-def strip_json_fences(raw: str) -> str:
-    raw = re.sub(r"^```(?:json)?\s*", "", raw.strip())
-    raw = re.sub(r"\s*```$", "", raw)
-    return raw
-
-
-# ── Routes: Core PRI computation ────────────────────────────────────────────────
 
 @app.get("/health")
 @app.get("/api/health")
@@ -580,7 +523,7 @@ Current inputs:
 
 Give a sharp 3-sentence foreaction: what this scenario tells us, the most critical risk driver, and the single most important action in the next 48 hours. Direct, specific, infrastructure domain language. No preamble."""
 
-    return {"analysis": ask("scenario", prompt), "pri": pri_data["pri"], "risk_label": pri_data["label"]}
+    return {"analysis": ask("scenario", prompt, schemas.ScenarioResult)["analysis"], "pri": pri_data["pri"], "risk_label": pri_data["label"]}
 
 
 @app.post("/api/document/analyse")
@@ -590,7 +533,7 @@ def analyse_document(req: DocumentAnalysisRequest):
 Uploaded document: "{req.filename}"
 Content: {req.content[:3000]}
 
-Analyse for infrastructure risk signals, extract structured events, AND infer Risk Factor slider values from the document content. For each inferred factor, give a confidence score and a one-sentence reason citing the specific detail in the document that drove your estimate. If a factor has no signal in the document, use a safe default and set confidence low (~30) with reason "No signal found in document".
+Analyse for infrastructure risk signals, extract structured events, AND infer Risk Factor slider values from the document content. For each inferred factor, give a confidence score and a one-sentence reason citing the specific detail in the document that drove your estimate. Omit unsupported factors. Never infer safe defaults.
 
 CRITICAL: Respond with ONLY raw JSON. No markdown code fences, no commentary before or after, no explanation. The very first character of your response must be {{ and the very last character must be }}.
 
@@ -616,76 +559,10 @@ JSON shape:
   "recommended_action": "single most important action"
 }}"""
 
-    bounds = {
-        "material_delay_days": (0, 20, int),
-        "rfis_pending": (0, 20, int),
-        "labour_strength_pct": (40, 120, int),
-        "weather_disruption_days": (0, 10, int),
-        "equipment_downtime_pct": (0, 100, int),
-        "safety_incident_rate": (0, 2, int),
-    }
-    required_factors = set(bounds.keys()) | {"vendor_payment_pending"}
-
-    def try_parse(prompt: str) -> dict:
-        raw = strip_json_fences(ask("document", prompt))
-        # Some models still wrap with stray text — extract the outermost { ... } block
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        candidate = match.group(0) if match else raw
-        return json.loads(candidate)
-
-    def normalise_inferred_factors(parsed: dict, source_label: str) -> dict:
-        """
-        Reshapes the model's {key: {value, confidence, reason}} object into the
-        two flat shapes the frontend needs: plain factors (for setFactorsIfDefault)
-        and per-factor insights (confidence/reason/source for the Smart Slider UI).
-        Tolerates the model returning bare values instead of the nested shape.
-        """
-        raw_factors = parsed.get("inferred_factors", {})
-        if not isinstance(raw_factors, dict) or not required_factors.issubset(raw_factors.keys()):
-            parsed["inferred_factors"] = {}
-            parsed["factor_insights"] = {}
-            return parsed
-
-        factors, insights = {}, {}
-        for key in required_factors:
-            entry = raw_factors[key]
-            # tolerate a bare value if the model didn't nest it
-            if not isinstance(entry, dict):
-                entry = {"value": entry, "confidence": 50, "reason": "Inferred from document"}
-
-            confidence = max(0, min(100, int(entry.get("confidence", 50))))
-            reason = str(entry.get("reason", ""))[:200]
-
-            if key == "vendor_payment_pending":
-                value = bool(entry.get("value", False))
-            else:
-                lo, hi, cast = bounds[key]
-                try:
-                    value = max(lo, min(hi, cast(entry.get("value", lo))))
-                except (TypeError, ValueError):
-                    value = lo
-
-            factors[key] = value
-            insights[key] = {"value": value, "confidence": confidence, "reason": reason, "source": source_label}
-
-        parsed["inferred_factors"] = factors
-        parsed["factor_insights"] = insights
-        return parsed
-
-    try:
-        parsed = try_parse(base_prompt)
-    except json.JSONDecodeError:
-        # one retry with a sharper instruction — open models occasionally need a second nudge
-        retry_prompt = base_prompt + "\n\nYour previous attempt was not valid JSON. Output strictly valid JSON only, nothing else."
-        try:
-            parsed = try_parse(retry_prompt)
-        except json.JSONDecodeError:
-            raise HTTPException(
-                status_code=502,
-                detail="The AI model returned a response that couldn't be parsed. This can happen with open models under load — try again in a few seconds.",
-            )
-
-    return normalise_inferred_factors(parsed, source_label=req.filename)
+    result = ask("document", base_prompt, schemas.DocumentRiskExtraction)
+    result["inferred_factors"], result["factor_insights"] = split_factors(
+        result["inferred_factors"], req.filename)
+    return result
 
 
 @app.post("/api/document/upload")
@@ -755,8 +632,8 @@ Events recorded so far:
 
 Provide a cascade analysis in 2-4 sentences: what chain of events drove the risk, and what single intervention would have prevented it. Be specific — cite the actual events given, do not invent details not present above.{revision_note}
 
-Output only the analysis text, no preamble, no labels."""
-    return ask("analyst", prompt)
+Return the analysis in the JSON analysis field."""
+    return ask("analyst", prompt, schemas.TimelineAnalysis)["analysis"]
 
 
 def agent_verifier(project_name: str, pri: int, events_text: str, analysis: str) -> dict:
@@ -781,17 +658,7 @@ Return ONLY this JSON, no markdown fences. First character must be {{ and last m
   "critique": "if not approved, specific actionable critique the analyst must address. If approved, brief note on why it passes.",
   "confidence": 0-100
 }}"""
-    raw = strip_json_fences(ask("verifier", prompt))
-    match = re.search(r"\{.*\}", raw, re.DOTALL)
-    candidate = match.group(0) if match else raw
-    try:
-        result = json.loads(candidate)
-        result.setdefault("approved", False)
-        result.setdefault("critique", "")
-        result.setdefault("confidence", 50)
-        return result
-    except Exception:
-        return {"approved": True, "critique": "Verifier response unparsable — defaulting to approved.", "confidence": 40}
+    return ask("verifier", prompt, schemas.TimelineVerification)
 
 
 @app.post("/api/timeline/foreaction")
