@@ -9,7 +9,9 @@ async function request(path, options = {}) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
     throw new Error(err.detail || `HTTP ${res.status}`)
   }
-  return res.json()
+  const data = await res.json()
+  if (res.headers.has('X-Weights-Source')) data.weightsSource = res.headers.get('X-Weights-Source')
+  return data
 }
 
 export const api = {

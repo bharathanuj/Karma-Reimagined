@@ -52,3 +52,21 @@ class Tests(unittest.TestCase):
             result = gateway.generate("scenario", [], main.schemas.ScenarioResult)
         self.assertEqual(result["analysis"], "ok")
         self.assertIn("Field required", calls[1]["messages"][-1]["content"])
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_offline(self):
+        with TestClient(main.app) as client:
+            r = client.post("/api/project/compute", json={"use_ai_weights":True})
+            self.assertEqual(r.headers["X-Weights-Source"], "default")
+            self.assertEqual(r.json()["weights"], main.DEFAULT_WEIGHTS)
+            self.assertEqual(client.post("/api/simulation/analyse", json={"factors":{}}).status_code, 503)
+
+    def test_pri(self):
+        from pri import compute_pri, RiskFactors
+        f = RiskFactors(material_delay_days=15, safety_incident_rate=2, vendor_payment_pending=True)
+        self.assertEqual(compute_pri(f)["pri"], 50)
+        self.assertEqual(compute_pri(f, dict(main.DEFAULT_WEIGHTS, vendor=5))["pri"], 45)
+        f.labour_strength_pct = 0
+        f.rfis_pending = 20
+        f.equipment_downtime_pct = 100
+        self.assertEqual(compute_pri(f)["pri"], 98)

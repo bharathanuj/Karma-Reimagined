@@ -1,7 +1,8 @@
+from pri import RiskFactors, DEFAULT_WEIGHTS, compute_pri
 import schemas
 import json
 from llm_gateway import generate
-from fastapi import FastAPI, HTTPException, UploadFile, File, Depends
+from fastapi import FastAPI, Response, HTTPException, UploadFile, File, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -33,27 +34,6 @@ class ProjectEvent(BaseModel):
     description: str
     category: str  # Material | Safety | Labour | RFI | Weather | Equipment | Vendor
     severity: str  # Low | Medium | High
-
-
-class RiskFactors(BaseModel):
-    material_delay_days: int = 0
-    safety_incident_rate: int = 0   # 0=Low,1=Medium,2=High
-    labour_strength_pct: int = 100
-    rfis_pending: int = 0
-    weather_disruption_days: int = 0
-    equipment_downtime_pct: int = 0
-    vendor_payment_pending: bool = False
-
-
-DEFAULT_WEIGHTS = {
-    "material": 20.0,
-    "safety": 20.0,
-    "labour": 15.0,
-    "rfi": 15.0,
-    "weather": 10.0,
-    "equipment": 10.0,
-    "vendor": 10.0,
-}
 
 
 class FormulaWeights(BaseModel):
@@ -105,44 +85,9 @@ class FactorInsight(BaseModel):
 
 # ── PRI Scoring Engine ──────────────────────────────────────────────────────────
 
-def compute_pri(f: RiskFactors, weights: dict | None = None) -> dict:
-    w = weights or DEFAULT_WEIGHTS
-
-    material = min(w["material"], (f.material_delay_days / 15) * w["material"])
-    safety = (f.safety_incident_rate / 2) * w["safety"]
-    labour = max(0, ((100 - f.labour_strength_pct) / 50)) * w["labour"]
-    rfi = min(w["rfi"], (f.rfis_pending / 15) * w["rfi"])
-    weather = min(w["weather"], (f.weather_disruption_days / 5) * w["weather"])
-    equipment = min(w["equipment"], (f.equipment_downtime_pct / 50) * w["equipment"])
-    vendor = w["vendor"] if f.vendor_payment_pending else 0
-
-    breakdown = {
-        "material": round(material, 1),
-        "safety": round(safety, 1),
-        "labour": round(labour, 1),
-        "rfi": round(rfi, 1),
-        "weather": round(weather, 1),
-        "equipment": round(equipment, 1),
-        "vendor": round(vendor, 1),
-    }
-    raw = sum(breakdown.values())
-    pri = max(5, min(98, round(raw)))
-
-    if pri >= 65:
-        label, color = "HIGH RISK", "red"
-    elif pri >= 45:
-        label, color = "ELEVATED RISK", "orange"
-    elif pri >= 30:
-        label, color = "MODERATE RISK", "yellow"
-    else:
-        label, color = "LOW RISK", "green"
-
-    return {"pri": pri, "label": label, "color": color, "breakdown": breakdown}
-
-
 def ai_suggest_weights(project_name: str, f: RiskFactors) -> dict:
     """
-    Asks Ollama to propose factor weights (must sum to 100) tailored to this
+    Asks the gateway to propose factor weights (must sum to 100) tailored to this
     project's actual inputs — e.g. a project with severe weather disruption
     but no material delay should weight Weather higher than the generic default.
     Falls back to DEFAULT_WEIGHTS if the model output is unusable.
@@ -170,10 +115,7 @@ Rules:
 Respond with ONLY raw JSON, first character {{ and last character }}, no markdown fences, no commentary:
 {{"material": number, "safety": number, "labour": number, "rfi": number, "weather": number, "equipment": number, "vendor": number}}"""
 
-    try:
-        return ask("weights", prompt, schemas.Weights)
-    except HTTPException:
-        return dict(DEFAULT_WEIGHTS)
+    return ask("weights", prompt, schemas.Weights)
 
 
 def ai_infer_factors(project_name: str, context_text: str, source_label: str = "Project Description") -> dict:
@@ -457,16 +399,21 @@ def log_document(project_id: int, filename: str, size_kb: float = 0, summary: st
 
 
 @app.post("/api/project/compute")
-def compute_project_state(state: ProjectState):
+def compute_project_state(state: ProjectState, response: Response):
     """Single source of truth: given factors + events, return everything every page needs.
 
     Weight resolution order:
-    1. use_ai_weights=True  → ask Ollama to propose weights from this project's factors (first "Run Analysis")
+    1. use_ai_weights=True  → ask the gateway to propose weights from this project's factors (first "Run Analysis")
     2. weights provided     → user has overridden the formula manually, use as-is
     3. neither               → fall back to DEFAULT_WEIGHTS
     """
     if state.use_ai_weights:
-        weights = ai_suggest_weights(state.project_name, state.factors)
+        try:
+            weights = ai_suggest_weights(state.project_name, state.factors)
+            response.headers["X-Weights-Source"] = "ai"
+        except HTTPException:
+            weights = dict(DEFAULT_WEIGHTS)
+            response.headers["X-Weights-Source"] = "default"
     elif state.weights is not None:
         weights = state.weights.model_dump()
     else:

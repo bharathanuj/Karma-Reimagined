@@ -102,13 +102,13 @@ export function ProjectProvider({ children }) {
       })
       setComputed(res)
       setWeights(res.weights)
-      setWeightsSource('ai')
+      setWeightsSource(res.weightsSource)
       setHasData(true)
 
       if (activeProject) {
         await persistCurrent(activeProject.id, {
           weights: res.weights,
-          weights_source: 'ai',
+          weights_source: res.weightsSource,
           pri: res.pri,
           risk_label: res.risk_label,
           risk_color: res.risk_color,
@@ -161,10 +161,10 @@ export function ProjectProvider({ children }) {
       })
       setComputed(res)
       setWeights(res.weights)
-      setWeightsSource('ai')
+      setWeightsSource(res.weightsSource)
       if (activeProject) {
         await persistCurrent(activeProject.id, {
-          weights: res.weights, weights_source: 'ai',
+          weights: res.weights, weights_source: res.weightsSource,
           pri: res.pri, risk_label: res.risk_label, risk_color: res.risk_color,
         })
       }
