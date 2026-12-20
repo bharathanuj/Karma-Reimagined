@@ -7,10 +7,10 @@ import json
 import llm_gateway
 from llm_gateway import generate
 from workspace import router as workspace_router, recover_jobs
-from workspace_models import RiskSnapshot
+from workspace_models import RiskSnapshot, ProjectFile, EventSource
 from fastapi import FastAPI, Response, HTTPException, UploadFile, File, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.orm import Session
 
 from db import (
@@ -37,6 +37,7 @@ app.add_middleware(
 # ── Models ────────────────────────────────────────────────────────────────────
 
 class ProjectEvent(BaseModel):
+    source_file_id: str | None = None
     date: str
     title: str
     description: str
@@ -45,13 +46,14 @@ class ProjectEvent(BaseModel):
 
 
 class FormulaWeights(BaseModel):
-    material: float = 20.0
-    safety: float = 20.0
-    labour: float = 15.0
-    rfi: float = 15.0
-    weather: float = 10.0
-    equipment: float = 10.0
-    vendor: float = 10.0
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    material: float = Field(default=20, ge=0, le=100)
+    safety: float = Field(default=20, ge=0, le=100)
+    labour: float = Field(default=15, ge=0, le=100)
+    rfi: float = Field(default=15, ge=0, le=100)
+    weather: float = Field(default=10, ge=0, le=100)
+    equipment: float = Field(default=10, ge=0, le=100)
+    vendor: float = Field(default=10, ge=0, le=100)
 
 
 class ProjectState(BaseModel):
@@ -184,6 +186,8 @@ def derive_impact(pri: int) -> dict:
     base_delay = 16
     base_cost = 1.35
     return {
+        "basis": "Uncalibrated legacy heuristic",
+        "calibrated": False,
         "delay_days_low": max(1, round(base_delay * (pri / 72) * 0.85)),
         "delay_days_high": max(2, round(base_delay * (pri / 72))),
         "cost_cr": round(base_cost * (pri / 72), 2),
@@ -291,6 +295,19 @@ class ProjectSaveState(BaseModel):
     risk_label: str | None = None
     risk_color: str | None = None
 
+    @field_validator("weights")
+    @classmethod
+    def valid_weights(cls, value):
+        return FormulaWeights.model_validate(value).model_dump() if value is not None else None
+
+
+def project_with_sources(project, db):
+    result = project_to_dict(project)
+    sources = {row.event_id:row.file_id for row in db.query(EventSource).filter(EventSource.project_id==project.id)}
+    for event in result["events"]:
+        event["source_file_id"] = sources.get(event["id"])
+    return result
+
 
 @app.get("/api/companies")
 def list_companies(db: Session = Depends(get_db)):
@@ -320,7 +337,7 @@ def create_company(req: CompanyCreate, db: Session = Depends(get_db)):
 @app.get("/api/companies/{company_id}/projects")
 def list_projects(company_id: int, db: Session = Depends(get_db)):
     projects = db.query(Project).filter(Project.company_id == company_id).all()
-    return [project_to_dict(p) for p in projects]
+    return [project_with_sources(p, db) for p in projects]
 
 
 @app.post("/api/projects")
@@ -334,7 +351,7 @@ def create_project(req: ProjectCreate, db: Session = Depends(get_db)):
     db.add(p)
     db.commit()
     db.refresh(p)
-    return project_to_dict(p)
+    return project_with_sources(p, db)
 
 
 @app.get("/api/projects/{project_id}")
@@ -342,7 +359,7 @@ def get_project(project_id: int, db: Session = Depends(get_db)):
     p = db.query(Project).filter(Project.id == project_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Project not found")
-    return project_to_dict(p)
+    return project_with_sources(p, db)
 
 
 @app.post("/api/projects/{project_id}/save")
@@ -354,9 +371,18 @@ def save_project_state(project_id: int, state: ProjectSaveState, db: Session = D
     p = db.query(Project).filter(Project.id == project_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Project not found")
+    for event in state.events:
+        if event.source_file_id:
+            source_file = db.get(ProjectFile, event.source_file_id)
+            if source_file is None or source_file.project_id != project_id:
+                raise HTTPException(422, "Event source file does not belong to this project.")
     for insight in state.factor_insights.values():
         if not isinstance(insight, dict):
             raise HTTPException(422, "Factor evidence must be a structured record.")
+        if insight.get("source_file_id"):
+            source_file = db.get(ProjectFile, insight["source_file_id"])
+            if source_file is None or source_file.project_id != project_id:
+                raise HTTPException(422, "Factor source file does not belong to this project.")
         if insight.get("source_reference"):
             from workspace import Source, read_state, source_valid, uid
             try:
@@ -391,21 +417,26 @@ def save_project_state(project_id: int, state: ProjectSaveState, db: Session = D
         formula_version=score["formula_version"],
         snapshot_json=json.dumps(dict(score, factors=state.factors.model_dump(),
             weights=state.weights or DEFAULT_WEIGHTS, weights_source=state.weights_source,
-            factor_insights=state.factor_insights), ensure_ascii=False)))
+            factor_insights=state.factor_insights, events=[event.model_dump() for event in state.events]), ensure_ascii=False)))
     p.weights_json = json.dumps(state.weights or {})
     p.weights_source = state.weights_source
     p.factor_insights_json = json.dumps(state.factor_insights or {})
 
     # Replace event list wholesale — simpler than diffing, and the volume is small
+    db.query(EventSource).filter(EventSource.project_id==project_id).delete(synchronize_session=False)
     for e in list(p.events):
         db.delete(e)
     for e in state.events:
-        db.add(DBEvent(project_id=p.id, date=e.date, title=e.title,
-                       description=e.description, category=e.category, severity=e.severity))
+        record = DBEvent(project_id=p.id, date=e.date, title=e.title,
+                         description=e.description, category=e.category, severity=e.severity)
+        db.add(record)
+        db.flush()
+        if e.source_file_id:
+            db.add(EventSource(event_id=record.id,project_id=p.id,file_id=e.source_file_id))
 
     db.commit()
     db.refresh(p)
-    return project_to_dict(p)
+    return project_with_sources(p, db)
 
 
 @app.delete("/api/projects/{project_id}")
@@ -414,7 +445,7 @@ def delete_project(project_id: int, db: Session = Depends(get_db)):
     if not p:
         raise HTTPException(status_code=404, detail="Project not found")
     from workspace_models import ExtractionJob, OperationalWorkspace, ProjectFile
-    for model in (ExtractionJob, OperationalWorkspace, RiskSnapshot, ProjectFile):
+    for model in (ExtractionJob, OperationalWorkspace, RiskSnapshot, EventSource, ProjectFile):
         db.query(model).filter(model.project_id == project_id).delete(synchronize_session=False)
     db.delete(p)
     db.commit()
@@ -526,10 +557,27 @@ def upload_document(file: UploadFile = File(...)):
 
 
 @app.post("/api/document/process")
-def process_document(file: UploadFile = File(...), method: Literal["hybrid", "direct"] = Form("hybrid")):
+def process_document(file: UploadFile = File(...), method: Literal["hybrid", "direct"] = Form("hybrid"),
+                     project_id: int | None = Form(None), db: Session = Depends(get_db)):
+    if project_id is not None:
+        from workspace import require_project
+        require_project(db, project_id)
     data = file.file.read(documents.MAX_SIZE + 1)
     name = file.filename or ""
     result = documents.process(name, data, method)
+    if project_id is not None:
+        from workspace import upload_file
+        file.file.seek(0)
+        retained = upload_file(project_id, file, db)
+        result["source_file_id"] = retained["id"]
+        for insight in result["factor_insights"].values():
+            insight["source_file_id"] = retained["id"]
+        for event in result.get("extracted_events", []):
+            event["source_file_id"] = retained["id"]
+        if not retained["duplicate"]:
+            db.add(DocumentHistory(project_id=project_id, filename=name,
+                size_kb=round(len(data)/1024, 1), summary=result["summary"]))
+            db.commit()
     return dict(result, filename=name, size_kb=round(len(data)/1024, 1))
 
 
@@ -600,7 +648,7 @@ def timeline_foreaction(req: TimelineRequest):
                 "actual_finish", "status", "progress", "vendor_id", "source",
             )} for activity in operational["activities"]
         ]
-        events_text = "User-entered events (unverified):\n" + events_text[:1500] + "\nApproved activity register:\n" + json.dumps(records, ensure_ascii=False)[:3300]
+        events_text = "Reporting date: " + operational["as_of_date"] + "\nUser-entered events (unverified):\n" + events_text[:1500] + "\nApproved activity register:\n" + json.dumps(records, ensure_ascii=False)[:3200]
 
     rounds = []
     critique = None

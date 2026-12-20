@@ -32,9 +32,58 @@
 .workspace-link {border:0!important;padding:0!important;background:none!important;text-align:left;text-decoration:underline}
 .activity-status {display:inline-block;padding:3px 8px;border-radius:4px;background:var(--surface-2)}
 .status-green {color:#49b67b}.status-blue {color:#66aaff}.status-amber {color:#d8a444}.status-red {color:#ed6771}
+.status-neutral {color:var(--text-secondary)}
+.reporting-date-label {padding:6px 10px;border:1px solid var(--border-strong);border-radius:6px;font-size:12px}
 .workspace .schedule-row {display:grid;grid-template-columns:minmax(120px,220px) 1fr;width:100%;text-align:left;gap:12px;background:none;border:0;padding:10px 0}
 .schedule-track {position:relative;display:block;min-height:25px;background:var(--surface-2);overflow:hidden}
 .schedule-baseline,.schedule-current {position:absolute;min-width:4px;height:6px;border-radius:2px}
 .schedule-baseline {top:2px;background:#777}
 .schedule-current {top:14px;background:#d8a444}
 .schedule-green {background:#49b67b}.schedule-blue {background:#66aaff}.schedule-red {background:#ed6771}
+.empty-actions {display:flex;gap:12px;justify-content:center;margin-top:20px;flex-wrap:wrap}
+.empty-actions button {padding:11px 18px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border-strong);cursor:pointer}
+.nav-tabs {overflow-x:auto;max-width:100%;min-width:0}
+.nav-tabs button {white-space:nowrap;flex-shrink:0}
+.section-heading {display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:24px 0 12px}
+.section-heading h2 {margin:0}
+.silo-controls {display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+.silo-controls [aria-pressed="true"] {border-color:var(--accent);background:var(--accent-soft)}
+.architecture-flow {padding:24px;background:var(--surface);border:1px solid var(--border-strong);border-radius:12px}
+.silo-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.workspace .silo-card {display:flex;flex-direction:column;gap:10px;text-align:left;padding:20px;min-width:0}
+.silo-card strong {font-size:20px}
+.silo-card span,.silo-card small,.eyebrow {font-size:11px;color:var(--text-muted)}
+.silo-card.selected {border-color:var(--accent)}
+.architecture-connector {height:24px;width:1px;background:var(--border-strong);margin:0 auto}
+.architecture-stage {padding:18px 20px;border:1px solid var(--border-strong);border-radius:8px;text-align:center;max-width:660px;margin:auto}
+.architecture-stage strong,.architecture-stage span {display:block}
+.architecture-stage span {font-size:12px;color:var(--text-muted);margin-top:6px}
+.architecture-core {border-color:var(--accent-border);background:var(--accent-soft)}
+.plugin-detail {padding:24px;background:var(--surface);border:1px solid var(--border-strong);border-radius:10px;margin-top:20px}
+.plugin-detail dl {display:flex;flex-wrap:wrap;gap:32px;margin:16px 0}
+.plugin-detail dt {font-size:11px;color:var(--text-muted)}
+.plugin-detail dd {margin-top:4px}
+.document-upload-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.document-upload-grid .workspace-card {margin:8px 0}
+.document-upload-grid .workspace-form {display:block}
+.document-upload-grid .workspace-form label {min-width:0}
+.document-upload-grid input[type="file"] {width:100%}
+.extracted-clause-row {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border)}
+.workspace p,.workspace summary,.workspace blockquote {overflow-wrap:anywhere}
+@media(max-width:900px) {
+  .silo-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dashboard-primary,.setup-grid,.decision-grid,.whatif-grid {grid-template-columns:1fr!important}
+  .dashboard-indicators {grid-template-columns:repeat(3,minmax(0,1fr))!important}
+}
+@media(max-width:600px) {
+  .workspace,.risk-setup {padding:16px!important}
+  .silo-grid,.dashboard-metrics {grid-template-columns:1fr!important}
+  .dashboard-indicators {grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .workspace-form {align-items:stretch}
+  .workspace-form>label {width:100%;min-width:0}
+  .workspace-toolbar {align-items:stretch}
+  .workspace-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workspace-summary div {padding:14px}
+  .workspace-summary strong {font-size:24px}
+  .architecture-flow {padding:14px}
+}

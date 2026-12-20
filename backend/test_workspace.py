@@ -20,6 +20,20 @@ from workspace_models import ExtractionJob
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_event_original_survives_save_and_rejects_foreign_source(self):
+        original=self.file("diary.txt",b"Dated original diary")
+        payload=dict(project_id=self.project_id,factors={},events=[dict(date="2027-01-18",
+            title="Receiving log",description="Incomplete installation",category="Material",
+            severity="High",source_file_id=original["id"])])
+        saved=self.client.post(f"/api/projects/{self.project_id}/save",json=payload)
+        self.assertEqual(saved.status_code,200,saved.text)
+        loaded=self.client.get(f"/api/projects/{self.project_id}").json()
+        self.assertEqual(loaded["events"][0]["source_file_id"],original["id"])
+        payload["events"][0]["source_file_id"]="missing-source"
+        self.assertEqual(self.client.post(f"/api/projects/{self.project_id}/save",json=payload).status_code,422)
+        payload["events"][0].pop("source_file_id")
+        self.assertEqual(self.client.post(f"/api/projects/{self.project_id}/save",json=payload).status_code,200)
+
     def setUp(self):
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         Base.metadata.create_all(self.engine)
@@ -91,7 +105,7 @@ class WorkflowTests(unittest.TestCase):
         original = activity["original_finish"]
         self.assertEqual(activity["status"], "Overdue, evidence missing")
         self.assertEqual(len(state["claims"]), 1)
-        self.assertEqual(state["claims"][0]["indicative_amount"], 40)
+        self.assertIsNone(state["claims"][0]["indicative_amount"])
         self.command("vendor", {"name":"Bridge vendor"})
         state = self.get()
         self.command("assign", dict(activity_id=activity["id"], vendor_id=state["vendors"][0]["id"]))
@@ -109,6 +123,7 @@ class WorkflowTests(unittest.TestCase):
         self.command("review", review, actor="Engineer", status=422)
         state = self.command("review", review)
         self.assertEqual(state["activities"][0]["status"], "Confirmed delay")
+        self.assertEqual(state["claims"][0]["indicative_amount"], 40)
         self.assertEqual(state["summary"]["verified_percent"], 50)
         self.command("review", review, status=409)
         self.assertEqual(len(self.get()["claims"]), 1)
@@ -126,7 +141,7 @@ class WorkflowTests(unittest.TestCase):
             data = json.loads(archive.read("review.json"))
             self.assertEqual(data["claim"]["status"], "respond")
             self.assertEqual(len(data["reviews"]), 1)
-            self.assertEqual(len(data["evidence_register"]), 2)
+            self.assertEqual(len(data["evidence_register"]), 3)
         state = self.get()
         schedule = state["schedules"][0]["activities"]
         for item in schedule:
@@ -251,6 +266,55 @@ class WorkflowTests(unittest.TestCase):
         history = self.client.get(self.base+"/risk-history").json()
         self.assertEqual(history[0]["formula_version"], "pri-v1")
         self.assertEqual(history[0]["snapshot"]["breakdown"]["material"], 20)
+
+    def test_risk_upload_retains_the_original_and_factor_provenance(self):
+        analysis=dict(summary="Controlled source",inferred_factors={"rfis_pending":3},
+            factor_insights={"rfis_pending":dict(value=3,confidence=90,reason="Three RFIs.",source="risk.pdf")})
+        with patch.object(main.documents,"process",return_value=analysis):
+            response=self.client.post("/api/document/process",data={"project_id":str(self.project_id)},
+                                      files={"file":("risk.pdf",b"controlled PDF input")})
+        self.assertEqual(response.status_code,200,response.text)
+        file_id=response.json()["source_file_id"]
+        self.assertEqual(response.json()["factor_insights"]["rfis_pending"]["source_file_id"],file_id)
+        self.assertEqual(self.client.get(self.base+"/files/"+file_id).content,b"controlled PDF input")
+        with patch.object(main.documents,"process") as model:
+            invalid=self.client.post("/api/document/process",data={"project_id":"99999"},
+                                      files={"file":("risk.pdf",b"controlled input")})
+            self.assertEqual(invalid.status_code,404)
+            model.assert_not_called()
+
+    def test_reporting_date_is_audited_and_controls_future_submissions(self):
+        state=self.baseline()
+        state=self.command("status_date",{"date":"2027-01-18","note":"Controlled reporting snapshot."})
+        self.assertEqual(state["as_of_date"],"2027-01-18")
+        self.assertEqual(state["audit"][-1]["action"],"status_date")
+        state=self.command("status_date",{"date":None,"note":"Return to live date."})
+        self.assertIsNone(state["status_date"])
+
+    def test_invalid_factors_and_weights_are_rejected(self):
+        for body in ({"factors":{"material_delay_days":True}},
+                     {"factors":{"safety_incident_rate":3}},
+                     {"weights":{"material":-1}}):
+            response=self.client.post("/api/project/compute",json=body)
+            self.assertEqual(response.status_code,422,response.text)
+        invalid=self.client.post(f"/api/projects/{self.project_id}/save",json={
+            "project_id":self.project_id,"factors":{},"weights":{"unexpected":1},
+        })
+        self.assertEqual(invalid.status_code,422,invalid.text)
+
+    def test_same_original_can_have_multiple_document_roles(self):
+        original=self.file("combined.txt",b"Combined source")
+        with patch.object(w._worker,"submit"):
+            schedule=self.client.post(self.base+"/jobs",json={"file_id":original["id"],"purpose":"schedule"}).json()
+            contract=self.client.post(self.base+"/jobs",json={"file_id":original["id"],"purpose":"contract"}).json()
+        with patch.object(w,"extract_pages",return_value=[
+            dict(page=1,original="Combined source",english="Combined source",language="English")]), patch.object(
+            w,"generate",return_value=dict(activities=[],clauses=[],ambiguities=[])):
+            w.run_job(schedule["id"])
+            w.run_job(contract["id"])
+        doc=self.get()["documents"][0]
+        self.assertEqual(set(doc["purposes"]),{"schedule","contract"})
+        self.assertEqual(doc["previous_versions"][0]["version"],schedule["id"])
 
     def test_scenario_propagates_dependencies_without_mutating_baseline(self):
         state = self.baseline()

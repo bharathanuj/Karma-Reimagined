@@ -20,13 +20,13 @@ export function Decision() {
   const { computed } = useProject()
   if (!computed) return <NoData />
 
-  const { pri, risk_label, risk_color, decision_reasons, recommendations, impact, project_name } = computed
+  const { pri, risk_label, risk_color, decision_reasons, recommendations, project_name } = computed
   const c = COLOR_MAP[risk_color] || 'var(--red)'
 
   return (
     <div style={{ padding: '22px 24px' }}>
-      <PageHeader title="Decision Intelligence" subtitle={`Why is ${project_name}'s Risk Index elevated? What should you do next?`} />
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 16 }}>
+      <PageHeader title="Decision Intelligence" subtitle={`${project_name} · ${risk_label} · review the current drivers and actions`} />
+      <div className="decision-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 16 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <Card>
             <DecCardTitle>Primary Risk Drivers</DecCardTitle>
@@ -41,15 +41,10 @@ export function Decision() {
           </Card>
 
           <Card>
-            <DecCardTitle>Predicted Impact</DecCardTitle>
+            <DecCardTitle>Score contributions</DecCardTitle>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <ImpactTile label="Schedule Delay" value={`${impact.delay_days_low}–${impact.delay_days_high} days`} color="var(--red)" />
-              <ImpactTile label="Additional Cost" value={`₹${impact.cost_cr} Cr`} color="var(--orange)" />
-              <div style={{ gridColumn: '1/-1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(239,68,68,.07)', border: '1px solid rgba(239,68,68,.2)', borderRadius: 10, padding: '13px 15px' }}>
-                <div><div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 5 }}>Probability</div><div style={{ fontSize: 20, fontWeight: 700, color: 'var(--blue)' }}>{impact.probability_pct}%</div></div>
-                <div style={{ flex: 1, margin: '0 14px', height: 5, background: 'rgba(255,255,255,.08)', borderRadius: 3 }}><div style={{ height: 5, borderRadius: 3, background: 'linear-gradient(90deg,var(--red),var(--orange))', width: `${impact.probability_pct}%` }} /></div>
-                <div style={{ fontSize: 13, color: 'var(--sub)', fontWeight: 600 }}>{impact.probability_pct}%</div>
-              </div>
+              {Object.entries(computed.factor_breakdown || {}).map(([factor, contribution]) =>
+                <ImpactTile key={factor} label={factor} value={contribution + ' points'} color="var(--text)" />)}
             </div>
           </Card>
 

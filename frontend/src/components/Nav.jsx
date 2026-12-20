@@ -23,10 +23,14 @@ function AIStatus() {
     status?.configured?.length ? 'ready' : 'unavailable')
   const color = provider === 'primary' ? '#22ad72' :
     ['local', 'fallback'].includes(provider) ? '#da941d' : '#888'
+  const label = {
+    primary:'Cloud AI connected', fallback:'AI fallback', local:'Local AI',
+    cache:'AI response cached', demo:'Recorded demo', ready:'Cloud AI ready', unavailable:'AI unavailable',
+  }[provider] || 'AI status unavailable'
   return <span role="status" title={status?.last_error || 'Last AI response'}
     style={{fontSize:11, whiteSpace:'nowrap', color:'var(--text-muted)'}}>
     <span style={{color}}>● </span>
-    {provider === 'unavailable' ? 'AI analysis unavailable' : 'AI · ' + provider}
+    {label}
   </span>
 }
 
@@ -34,7 +38,7 @@ export default function Nav({ activePage, onNavigate, onToggleSidebar }) {
   const { theme, toggle } = useTheme()
 
   return (
-    <nav style={{
+    <nav className="app-nav" style={{
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
       padding: '12px 24px',
       background: 'var(--surface)',
@@ -64,9 +68,9 @@ export default function Nav({ activePage, onNavigate, onToggleSidebar }) {
 
       <AIStatus />
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+      <div className="nav-tabs" style={{ display: 'flex', gap: 2 }}>
         {PAGES.map((page, i) => (
-          <button key={page} onClick={() => onNavigate(page)} style={{
+          <button key={page} aria-current={activePage === page ? 'page' : undefined} onClick={() => onNavigate(page)} style={{
             padding: '6px 12px',
             fontSize: 12,
             fontWeight: 500,

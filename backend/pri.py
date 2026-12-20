@@ -1,9 +1,10 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 FORMULA_VERSION = "pri-v1"
 
 
 class RiskFactors(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
     material_delay_days: int = Field(default=0, ge=0)
     safety_incident_rate: int = Field(default=0, ge=0, le=2)
     labour_strength_pct: int = Field(default=100, ge=0, le=120)

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import Nav from './components/Nav.jsx'
 import FormulaStrip from './components/FormulaStrip.jsx'
 import Sidebar from './components/Sidebar.jsx'
@@ -15,6 +15,7 @@ import { Decision } from './pages/StaticPages.jsx'
 function AppContent() {
   const [page, setPage] = useState('setup')
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  useEffect(() => { window.scrollTo(0, 0) }, [page])
   const {
     activeCompany, setActiveCompany,
     activeProject, setActiveProject, loadProjectFromDB,
@@ -23,15 +24,15 @@ function AppContent() {
 
   const renderPage = () => {
     switch (page) {
-      case 'setup':         return <><BaselineSetup key={activeProject?.id} /><details style={{padding:24}}><summary>Secondary risk factors and document analysis</summary><Setup onComplete={() => setPage('dashboard')} /></details><RiskEvidence /><RiskHistory /></>
-      case 'dashboard':     return <><OperationalOverview onNavigate={setPage} /><details style={{padding:24}}><summary>Secondary PRI dashboard</summary><Dashboard onNavigate={setPage} /></details></>
-      case 'decision':      return <><OperationalDecision /><details style={{padding:24}}><summary>PRI risk indicators</summary><Decision /></details></>
+      case 'setup':         return <><BaselineSetup key={activeProject?.id} /><Setup onComplete={() => setPage('dashboard')} /><RiskEvidence /><RiskHistory /></>
+      case 'dashboard':     return <><OperationalOverview onNavigate={setPage} /><Dashboard onNavigate={setPage} onOpenWorkspace={() => setSidebarOpen(true)} /></>
+      case 'decision':      return <><OperationalDecision /><Decision /></>
       case 'timeline':      return <><OperationalOverview onNavigate={setPage} /><Timeline /></>
       case 'whatif':        return <><ScheduleScenarios /><WhatIf /></>
-      case 'tracker':       return <Tracker />
+      case 'tracker':       return <Tracker onNavigate={setPage} />
       case 'vendors':       return <Vendors />
       case 'site':          return <SiteUpdates />
-      case 'contracts':     return <Contracts />
+      case 'contracts':     return <Contracts onNavigate={setPage} />
       case 'architecture':  return <WorkspaceArchitecture />
       default:              return <Setup onComplete={() => setPage('dashboard')} />
     }

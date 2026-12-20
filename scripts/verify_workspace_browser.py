@@ -77,7 +77,8 @@ def main():
             expect(page.get_by_text("50%", exact=True).first).to_be_visible()
             page.screenshot(path=str(folder/"dashboard.png"), full_page=True)
             page.get_by_role("button", name="Setup", exact=True).click()
-            page.get_by_text("Secondary risk factors and document analysis", exact=True).click()
+            expect(page.get_by_role("heading", name="Project risk assessment", exact=True)).to_be_visible()
+            expect(page.get_by_text("Secondary risk factors and document analysis", exact=True)).to_have_count(0)
             slider = page.locator('input[type="range"]').first
             slider.fill("15")
             page.wait_for_timeout(1000)
@@ -93,8 +94,7 @@ def main():
             saved = fixture.client.get(f"/api/projects/{fixture.project_id}").json()
             assert saved["factor_insights"]["material_delay_days"]["source_reference"]["document_id"] == document["id"]
             page.get_by_role("button", name="Dashboard", exact=True).click()
-            page.get_by_text("Secondary PRI dashboard", exact=True).click()
-            expect(page.locator("main")).to_contain_text("20")
+            expect(page.get_by_test_id("pri-score")).to_have_text("20")
             page.get_by_role("button", name="What-If", exact=True).click()
             page.get_by_label("Person recording this action").fill("Browser reviewer")
             page.get_by_label("Scenario name").fill("Browser recovery")
@@ -105,6 +105,14 @@ def main():
             expect(page.get_by_role("heading", name="Browser recovery")).to_be_visible()
             page.get_by_role("button", name="Contracts & Claims", exact=True).click()
             expect(page.get_by_role("link", name="Download claim review pack")).to_be_visible()
+            page.get_by_role("button", name="Architecture", exact=True).click()
+            expect(page.get_by_role("button", name="Inspect Contracts silo")).to_be_visible()
+            page.get_by_role("button", name="Hide Contracts", exact=True).click()
+            expect(page.get_by_role("button", name="Inspect Contracts silo")).to_have_count(0)
+            page.get_by_role("button", name="Show all four silos", exact=True).click()
+            expect(page.locator(".silo-card")).to_have_count(4)
+            page.get_by_role("button", name="SAP ERP", exact=True).click()
+            expect(page.locator(".plugin-detail")).to_contain_text("SAP ERP")
             if errors:
                 raise AssertionError(errors)
             (folder/"browser-results.json").write_text(json.dumps({

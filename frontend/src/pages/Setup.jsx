@@ -31,6 +31,7 @@ function FactorSlider({ label, value, onChange, min, max, suffix = '', insight }
         </span>
       </div>
       <input type="range" min={min} max={max} value={value}
+        aria-label={label}
         onChange={e => onChange(Number(e.target.value))} style={{ width: '100%' }} />
       {insight && (
         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6, lineHeight: 1.4 }}>
@@ -90,6 +91,7 @@ function EventForm({ onAdd }) {
 }
 
 function FileExtractor({ onExtracted, onFactorsInferred }) {
+  const { activeProject } = useProject()
   const [method, setMethod] = useState('hybrid')
   const [state, setState] = useState('idle')
   const [error, setError] = useState('')
@@ -97,9 +99,13 @@ function FileExtractor({ onExtracted, onFactorsInferred }) {
   const onDrop = useCallback(async (accepted, rejected) => {
     if (rejected.length > 0) { setState('error'); setError('Unsupported file type'); return }
     const f = accepted[0]
+    if (!activeProject) {
+      setState('error'); setError('Choose or create a saved project in Workspace before uploading documents.')
+      return
+    }
     setState('analysing'); setError('')
     try {
-      const analysis = await api.processDocument(f, method)
+      const analysis = await api.processDocument(f, method, activeProject?.id)
       if (analysis.extracted_events?.length) onExtracted(analysis.extracted_events)
       if (analysis.inferred_factors && Object.keys(analysis.inferred_factors).length > 0) {
         onFactorsInferred(analysis.inferred_factors, analysis.factor_insights)
@@ -108,7 +114,7 @@ function FileExtractor({ onExtracted, onFactorsInferred }) {
     } catch (err) {
       setState('error'); setError(err.message)
     }
-  }, [onExtracted, onFactorsInferred, method])
+  }, [onExtracted, onFactorsInferred, method, activeProject?.id])
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop, multiple: false })
 
@@ -167,10 +173,10 @@ export default function Setup({ onComplete }) {
   }
 
   return (
-    <div style={{ padding: '24px', maxWidth: 1100, margin: '0 auto' }}>
+    <div className="risk-setup" style={{ padding: '24px', maxWidth: 1440, margin: '0 auto' }}>
       <PageHeader
-        title="Set Up Your Project"
-        subtitle="Enter project data. Predictive risk analysis runs on Run Analysis."
+        title="Project risk assessment"
+        subtitle="Review the factors and supporting documents used to calculate PRI."
       />
 
       {(activeCompany || activeProject) && (
@@ -188,6 +194,7 @@ export default function Setup({ onComplete }) {
       <Card style={{ marginBottom: 16 }}>
         <SectionTitle>Project Name</SectionTitle>
         <TextInput
+          aria-label="Project name"
           value={projectName}
           onChange={e => setProjectName(e.target.value)}
           placeholder="e.g. Skyline Metro Phase-I — describe the project for better AI inference"
@@ -202,7 +209,7 @@ export default function Setup({ onComplete }) {
         </div>
       </Card>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+      <div className="setup-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
         <Card>
           <SectionTitle>Risk Factor Inputs</SectionTitle>
           <FactorSlider label="Material delivery delay" value={factors.material_delay_days} min={0} max={20} suffix=" days"

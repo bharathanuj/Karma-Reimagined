@@ -173,12 +173,13 @@ class Tests(unittest.TestCase):
         from io import BytesIO
         page = BytesIO()
         Image.new("RGB", (40, 50), "white").save(page, format="PDF")
-        with patch.object(d, "_summary", return_value="evidence") as summary:
+        with patch.object(d, "_transcribe", return_value="evidence") as transcription:
             self.assertIn("evidence", d.read_text("scan.pdf", page.getvalue()))
-            self.assertEqual(summary.call_args.args[0]["type"], "image_url")
+            self.assertEqual(transcription.call_args.args[0]["type"], "image_url")
+        with patch.object(d, "_summary", return_value="evidence") as summary:
             with patch.object(d, "generate", return_value={"inferred_factors":{}}):
                 d.analyse("report.txt", text="a"*6000 + "important last line")
-            self.assertEqual(summary.call_count, 3)
+            self.assertEqual(summary.call_count, 2)
             self.assertIn("last line", summary.call_args.args[0]["text"])
 
     @patch.dict(os.environ, {"LLM_LOCAL_MODEL":"test"}, clear=True)

@@ -5,7 +5,7 @@ import { api } from '../api.js'
 
 const SEVERITY_COLOR = { High: 'var(--red)', Medium: 'var(--orange)', Low: 'var(--yellow)' }
 
-function EventCard({ event, isNew }) {
+function EventCard({ event, isNew, projectId }) {
   return (
     <div className={isNew ? 'animate-slide-in' : ''} style={{
       display: 'flex', alignItems: 'flex-start', gap: 14, background: 'var(--surface)',
@@ -15,6 +15,7 @@ function EventCard({ event, isNew }) {
         <div style={{ fontSize: 11, color: 'var(--muted)', letterSpacing: 1, textTransform: 'uppercase', fontWeight: 600, marginBottom: 3 }}>{event.date} · {event.category}</div>
         <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', marginBottom: 3 }}>{event.title}</div>
         <div style={{ fontSize: 12, color: 'var(--sub)', lineHeight: 1.5 }}>{event.description}</div>
+        {event.source_file_id && projectId && <a href={`/api/projects/${projectId}/workspace/files/${event.source_file_id}`} target="_blank" rel="noreferrer">View original source</a>}
         <span style={{ display: 'inline-block', marginTop: 6, fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 5, color: SEVERITY_COLOR[event.severity], background: `color-mix(in srgb, ${SEVERITY_COLOR[event.severity]} 14%, transparent)` }}>
           {event.severity} severity
         </span>
@@ -94,7 +95,7 @@ export default function Timeline() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 680, margin: '0 auto 24px' }}>
         {events.length === 0 ? (
           <div style={{ color: 'var(--muted)', fontSize: 13, padding: 20, textAlign: 'center' }}>No events recorded. Add some on the Setup page.</div>
-        ) : events.map((e, i) => <EventCard key={i} event={e} />)}
+        ) : events.map((e, i) => <EventCard key={i} event={e} projectId={activeProject?.id} />)}
       </div>
 
       {events.length > 0 && (

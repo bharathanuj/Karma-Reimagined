@@ -50,3 +50,10 @@ class RiskSnapshot(Base):
     formula_version: Mapped[str] = mapped_column(String(30))
     snapshot_json: Mapped[str] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class EventSource(Base):
+    __tablename__ = "event_sources"
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    file_id: Mapped[str] = mapped_column(ForeignKey("project_files.id"))

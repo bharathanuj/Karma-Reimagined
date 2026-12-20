@@ -66,6 +66,10 @@ The gateway checks matching cached entries for configured models before making a
 
 ## Upload methods
 
+Tracker accepts approved schedules. Vendors accepts vendor progress trackers. Site Updates accepts dated site reports and evidence logs. Contracts & Claims provides separate contract and amendment uploads. Setup also exposes the approved schedule, contract and DPR scope imports. Extracted proposals require review before publication.
+
+See [faculty verification and system design review](docs/FACULTY_QA_AND_DESIGN_REVIEW.md) for the tested document outcomes, browser coverage and production limitations.
+
 Select a method on Setup or Upload before dropping a file. The multipart POST /api/document/process accepts file and method. The default is hybrid. Both return the existing dashboard response shape and only supported factors should be populated. The dashboard applies returned values to untouched defaults and adds extracted events. Use the benchmark below for comparisons to avoid double updates.
 
 * **hybrid** reads UTF-8 TXT/CSV, DOCX body paragraphs and tables, XLSX cells with saved values, and PDF text. Sparse PDF pages and pages with external objects also go to a vision model. Office drawings, embedded charts and formulas without saved results may be missed. Evidence summaries reduce text over 6,000 characters before final extraction. Limits are 8 MiB per file, 40 MiB expanded Office data, 72,000 extracted characters, 60 PDF pages and 12 vision pages. Split larger inputs.

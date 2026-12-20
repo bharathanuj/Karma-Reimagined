@@ -98,7 +98,11 @@ class Event(Result):
 class DocumentRiskExtraction(Result):
     summary: Text
     signals: list[Signal]
-    extracted_events: list[Event]
+    extracted_events: list[Event] = Field(description=(
+        "One event per explicitly recorded dated diary entry. Keep related observations from that entry together "
+        "in its description. Standing risk metrics, safety incident rates, staffing levels and a report cut-off "
+        "are not occurrences and must not become events. A metrics-only report has an empty event list."
+    ))
     inferred_factors: RiskAssessmentResult
     pri_impact: Level
     recommended_action: Text

@@ -36,13 +36,13 @@ export default function FormulaStrip() {
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: editing ? 12 : 0 }}>
         <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '1.3px', textTransform: 'uppercase' }}>
-          PRI Formula · {computed?.formula_version || 'pri-v1'}
+          PRI weights · {computed?.formula_version || 'pri-v1'}
         </span>
 
         <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: 'ui-monospace, SFMono-Regular, monospace', flex: 1, minWidth: 200 }}>
-          <strong style={{ color: 'var(--text)' }}>PRI</strong> = {FACTOR_META.map((f, i) => (
+          {FACTOR_META.map((f, i) => (
             <span key={f.key}>
-              {i > 0 && ' + '}({f.label}×{(active[f.key] / 100).toFixed(2)})
+              {i > 0 && ' · '}{f.label} {active[f.key]}
             </span>
           ))}
         </span>
@@ -67,7 +67,7 @@ export default function FormulaStrip() {
               cursor: weightsLoading ? 'default' : 'pointer', whiteSpace: 'nowrap',
               opacity: weightsLoading ? 0.5 : 1,
             }}>
-              {weightsLoading ? '…' : 'Re-ask AI'}
+              {weightsLoading ? 'Updating…' : 'Suggest weights'}
             </button>
             <button onClick={() => setEditing(!editing)} style={{
               fontSize: 11, fontWeight: 500, color: 'var(--accent)',

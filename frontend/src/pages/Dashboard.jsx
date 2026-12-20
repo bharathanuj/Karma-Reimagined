@@ -1,5 +1,6 @@
 import React from 'react'
 import { useProject } from '../ProjectContext.jsx'
+import { useWorkspace } from '../WorkspaceContext.jsx'
 import { Card, SectionTitle, RiskBar, PulseDot, Badge } from '../components/ui.jsx'
 
 // All non-accent risk mapping stays monotone — only "red" pops as the alarm colour
@@ -39,7 +40,7 @@ function PRIGauge({ pri, color, label }) {
           position: 'absolute', top: '50%', left: '50%',
           transform: 'translate(-50%,-50%)', textAlign: 'center',
         }}>
-          <div style={{ fontSize: 44, fontWeight: 600, lineHeight: 1, color: stroke, letterSpacing: '-0.02em' }}>{pri}</div>
+          <div data-testid="pri-score" style={{ fontSize: 44, fontWeight: 600, lineHeight: 1, color: stroke, letterSpacing: '-0.02em' }}>{pri}</div>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: 1.5, textTransform: 'uppercase', marginTop: 4 }}>/ 100</div>
         </div>
       </div>
@@ -52,8 +53,7 @@ function PRIGauge({ pri, color, label }) {
           <PulseDot color={stroke} /> {label}
         </Badge>
         <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          Computed from weighted risk factors and site events.
-          Confidence based on breadth and freshness of inputs.
+          Calculated from seven risk factors using the selected scoring version and weights.
         </div>
       </div>
     </div>
@@ -87,20 +87,25 @@ function AlertCard({ severity, title, subtitle, onClick }) {
   )
 }
 
-export default function Dashboard({ onNavigate }) {
-  const { computed, projectName } = useProject()
+export default function Dashboard({ onNavigate, onOpenWorkspace }) {
+  const { computed, projectName, weights } = useProject()
+  const { state } = useWorkspace()
 
   if (!computed) {
+    if (state?.activities.length) return <div className="workspace"><section className="workspace-card">
+      <h2>Risk assessment</h2><p>Calculate PRI from the current project factors to add its risk indicators.</p>
+      <button onClick={() => onNavigate('setup')}>Review risk factors</button>
+    </section></div>
     return (
       <div style={{ padding: '80px 24px', textAlign: 'center' }}>
-        <div style={{ fontSize: 36, marginBottom: 14, color: 'var(--text-muted)' }}>◈</div>
-        <h1 style={{ marginBottom: 8 }}>No project data yet</h1>
-        <p>Go to Setup to enter project details and run the analysis.</p>
+        <h1 style={{ marginBottom: 8 }}>Your project dashboard</h1>
+        <p>Load a project to see its approved schedule and verified progress, or set up a risk assessment.</p>
+        <div className="empty-actions"><button onClick={onOpenWorkspace}>Open workspace</button><button onClick={() => onNavigate('setup')}>Set up project</button></div>
       </div>
     )
   }
 
-  const { pri, risk_label, risk_color, risk_bars, decision_reasons, impact } = computed
+  const { pri, risk_label, risk_color, risk_bars, decision_reasons } = computed
   const accentColor = riskAccent(risk_color)
 
   const topReasons = (decision_reasons || []).slice(0, 3)
@@ -115,15 +120,15 @@ export default function Dashboard({ onNavigate }) {
   ]
 
   return (
-    <div style={{ padding: '24px' }}>
-      {projectName && (
+    <div style={{ padding: '24px', maxWidth:1440, margin:'auto' }}>
+      {projectName && !state?.activities.length && (
         <div style={{ marginBottom: 18 }}>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '1px', textTransform: 'uppercase', marginBottom: 3 }}>Project</div>
           <h1>{projectName}</h1>
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+      <div className="dashboard-primary" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
         <PRIGauge pri={pri} color={risk_color} label={risk_label} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <SectionTitle style={{ marginBottom: 4 }}>Active Alerts</SectionTitle>
@@ -135,40 +140,38 @@ export default function Dashboard({ onNavigate }) {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 14, marginBottom: 16 }}>
+      <div className="dashboard-metrics" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 14, marginBottom: 16 }}>
         <Card>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '1px', textTransform: 'uppercase', marginBottom: 10 }}>
-            Predicted Delay
+            Scoring version
           </div>
           <div style={{ fontSize: 32, fontWeight: 600, color: 'var(--text)', letterSpacing: '-0.02em' }}>
-            {impact.delay_days_low}<span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>–</span>{impact.delay_days_high}
-            <span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 400, marginLeft: 6 }}>days</span>
+            {computed.formula_version || 'pri-v1'}
           </div>
         </Card>
 
         <Card>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '1px', textTransform: 'uppercase', marginBottom: 10 }}>
-            Cost Impact
+            Active risk drivers
           </div>
           <div style={{ fontSize: 32, fontWeight: 600, color: 'var(--text)', letterSpacing: '-0.02em' }}>
-            ₹{impact.cost_cr}
-            <span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 400, marginLeft: 6 }}>Cr</span>
+            {Object.values(computed.factor_breakdown || {}).filter(value => value > 0).length}
           </div>
         </Card>
 
         <Card>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '1px', textTransform: 'uppercase', marginBottom: 10 }}>
-            Impact Probability
+            Total assigned weight
           </div>
           <div style={{ fontSize: 32, fontWeight: 600, color: accentColor, letterSpacing: '-0.02em' }}>
-            {impact.probability_pct}<span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 400 }}>%</span>
+            {Object.values(weights || computed.weights || {}).reduce((sum, value) => sum + value, 0)}
           </div>
         </Card>
       </div>
 
       <Card>
-        <SectionTitle>Risk Breakdown</SectionTitle>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 24 }}>
+        <SectionTitle>Factor-based risk indicators</SectionTitle>
+        <div className="dashboard-indicators" style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 24 }}>
           {riskBarItems.map(b => (
             <RiskBar
               key={b.label}

@@ -11,6 +11,7 @@ function Slider({ label, min, max, value, onChange, displayValue }) {
         <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--blue)', background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.2)', borderRadius: 6, padding: '2px 9px', minWidth: 60, textAlign: 'center' }}>{displayValue}</span>
       </div>
       <input type="range" min={min} max={max} value={value} onChange={e => onChange(Number(e.target.value))}
+        aria-label={label}
         style={{ width: '100%', accentColor: 'var(--blue2)', cursor: 'pointer' }} />
     </div>
   )
@@ -60,7 +61,7 @@ export default function WhatIf() {
   return (
     <div style={{ padding: '22px 24px' }}>
       <PageHeader title="What-If Simulation" subtitle="Adjust parameters and see how PRI responds. Request AI analysis separately." />
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+      <div className="whatif-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
         <Card>
           <SectionTitle style={{ marginBottom: 18 }}>Adjust Scenario Parameters</SectionTitle>
           <Slider label="Material delay" min={0} max={20} value={sim.material_delay_days} displayValue={`${sim.material_delay_days} days`}
@@ -86,7 +87,7 @@ export default function WhatIf() {
             <div style={{ fontSize: 24, color: '#334155' }}>→</div>
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 3 }}>Projected PRI</div>
-              <div style={{ fontSize: 48, fontWeight: 800, color: result ? (result.pri >= 65 ? 'var(--red)' : result.pri >= 45 ? 'var(--orange)' : 'var(--green)') : 'var(--muted)' }}>
+              <div data-testid="scenario-pri" style={{ fontSize: 48, fontWeight: 800, color: result ? (result.pri >= 65 ? 'var(--red)' : result.pri >= 45 ? 'var(--orange)' : 'var(--green)') : 'var(--muted)' }}>
                 {result ? result.pri : '—'}
               </div>
             </div>

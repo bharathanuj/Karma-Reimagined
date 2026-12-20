@@ -50,9 +50,10 @@ export const api = {
     return res.json()
   },
 
-  processDocument: async (file, method = 'hybrid') => {
+  processDocument: async (file, method = 'hybrid', projectId = null) => {
     const form = new FormData()
     form.append('method', method)
+    if (projectId) form.append('project_id', projectId)
     form.append('file', file)
     const res = await fetch(`${BASE}/document/process`, { method: 'POST', body: form })
     if (!res.ok) {
