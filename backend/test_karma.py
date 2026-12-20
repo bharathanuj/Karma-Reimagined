@@ -21,6 +21,25 @@ class Tests(unittest.TestCase):
             self.assertEqual(client.get("/api/health").status_code, 200)
             self.assertEqual(client.post("/api/project/compute", json={}).json()["pri"], 5)
 
+    @patch.dict(os.environ, {"LLM_PRIMARY_BASE_URL":"https://gemini.example/v1",
+                             "LLM_PRIMARY_MODEL":"test", "LLM_PRIMARY_API_KEY":"test"}, clear=True)
+    @patch("llm_gateway.time.sleep")
+    def test_tls_error_is_explained_without_retry(self, sleep):
+        import ssl
+
+        def send(client, request, **kwargs):
+            try:
+                raise ssl.SSLCertVerificationError("Untrusted certificate")
+            except ssl.SSLCertVerificationError as exc:
+                raise httpx.ConnectError("TLS handshake failed", request=request) from exc
+
+        with patch.object(httpx.Client, "send", send):
+            with self.assertRaises(gateway.HTTPException) as outcome:
+                gateway.generate("test", [])
+        self.assertIn("TLS certificate", outcome.exception.detail)
+        self.assertEqual(gateway._status()["last_error"], "primary: TLS certificate verification failed")
+        sleep.assert_not_called()
+
     @patch.dict(os.environ, {"LLM_PRIMARY_BASE_URL":"https://a.invalid/v1",
         "LLM_PRIMARY_MODEL":"a", "LLM_PRIMARY_API_KEY":"test",
         "LLM_FALLBACK_BASE_URL":"https://b.invalid/v1", "LLM_FALLBACK_MODEL":"b",

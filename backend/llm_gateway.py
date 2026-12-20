@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import ssl
 import time
 from pathlib import Path
 from threading import Lock
@@ -60,6 +61,16 @@ def _providers():
 
 def _enabled(name):
     return os.getenv(name, "").lower() == "true"
+
+
+def _is_certificate_error(exc):
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, ssl.SSLCertVerificationError):
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return False
 
 
 def _key(task, model, messages, schema):
@@ -159,6 +170,7 @@ def generate(task, messages, response_schema=None, temperature=0.2) -> dict | st
         for part in msg["content"] if part["type"] == "file"
     ]
     pdf_only = bool(files) and all(data.startswith("data:application/pdf;base64,") for data in files)
+    certificate_error = False
     for role, url, key, model in providers:
         host = urlsplit(url).hostname
         gemini = host == "generativelanguage.googleapis.com"
@@ -202,6 +214,12 @@ def generate(task, messages, response_schema=None, temperature=0.2) -> dict | st
                 _answered(role)
                 return result
             except Exception as exc:
+                if _is_certificate_error(exc):
+                    certificate_error = True
+                    with _lock:
+                        _state["last_error"] = f"{role}: TLS certificate verification failed"
+                    log.warning("task=%s provider=%s error=untrusted_certificate", task, role)
+                    break
                 with _lock:
                     _state["last_error"] = f"{role}: {type(exc).__name__}"
                 log.warning("task=%s provider=%s error=%s", task, role, type(exc).__name__)
@@ -212,6 +230,8 @@ def generate(task, messages, response_schema=None, temperature=0.2) -> dict | st
                 if not attempt:
                     time.sleep(0.4)
     _answered("unavailable")
+    if certificate_error:
+        raise HTTPException(503, "AI analysis unavailable. The cloud provider's TLS certificate could not be verified.")
     if files:
         raise HTTPException(503, "AI analysis unavailable. Direct binary uploads require a hosted provider that accepts this file type. Try hybrid.")
     raise HTTPException(503, "AI analysis unavailable")
