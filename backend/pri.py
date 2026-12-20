@@ -1,13 +1,15 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+FORMULA_VERSION = "pri-v1"
 
 
 class RiskFactors(BaseModel):
-    material_delay_days: int = 0
-    safety_incident_rate: int = 0   # 0=Low,1=Medium,2=High
-    labour_strength_pct: int = 100
-    rfis_pending: int = 0
-    weather_disruption_days: int = 0
-    equipment_downtime_pct: int = 0
+    material_delay_days: int = Field(default=0, ge=0)
+    safety_incident_rate: int = Field(default=0, ge=0, le=2)
+    labour_strength_pct: int = Field(default=100, ge=0, le=120)
+    rfis_pending: int = Field(default=0, ge=0)
+    weather_disruption_days: int = Field(default=0, ge=0)
+    equipment_downtime_pct: int = Field(default=0, ge=0, le=100)
     vendor_payment_pending: bool = False
 
 
@@ -54,6 +56,7 @@ def compute_pri(f: RiskFactors, weights: dict | None = None) -> dict:
     else:
         label, color = "LOW RISK", "green"
 
-    return {"pri": pri, "label": label, "color": color, "breakdown": breakdown}
+    return {"pri": pri, "label": label, "color": color, "breakdown": breakdown,
+            "formula_version": FORMULA_VERSION}
 
 

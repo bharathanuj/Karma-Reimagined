@@ -6,9 +6,11 @@ import schemas
 import json
 import llm_gateway
 from llm_gateway import generate
+from workspace import router as workspace_router, recover_jobs
+from workspace_models import RiskSnapshot
 from fastapi import FastAPI, Response, HTTPException, UploadFile, File, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from db import (
@@ -17,10 +19,12 @@ from db import (
 )
 
 app = FastAPI(title="Project Karma API", version="3.0.0")
+app.include_router(workspace_router)
 
 @app.on_event("startup")
 def _startup():
     init_db()
+    recover_jobs()
 
 app.add_middleware(
     CORSMiddleware,
@@ -69,6 +73,7 @@ class DocumentAnalysisRequest(BaseModel):
 
 
 class TimelineRequest(BaseModel):
+    project_id: int | None = None
     project_name: str = "Project"
     events: list[ProjectEvent]
     pri: int
@@ -349,6 +354,20 @@ def save_project_state(project_id: int, state: ProjectSaveState, db: Session = D
     p = db.query(Project).filter(Project.id == project_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Project not found")
+    for insight in state.factor_insights.values():
+        if not isinstance(insight, dict):
+            raise HTTPException(422, "Factor evidence must be a structured record.")
+        if insight.get("source_reference"):
+            from workspace import Source, read_state, source_valid, uid
+            try:
+                reference = Source.model_validate(insight["source_reference"]).model_dump()
+            except ValidationError:
+                raise HTTPException(422, "Invalid factor source reference.") from None
+            operational, _ = read_state(db, project_id)
+            source_document = source_valid(operational, reference)
+            reference["document_version"] = source_document["version"]
+            reference["reference_id"] = reference["reference_id"] or uid()
+            insight["source_reference"] = reference
 
     if state.name is not None:
         p.name = state.name
@@ -363,9 +382,16 @@ def save_project_state(project_id: int, state: ProjectSaveState, db: Session = D
     p.equipment_downtime_pct = state.factors.equipment_downtime_pct
     p.vendor_payment_pending = state.factors.vendor_payment_pending
 
-    p.pri = state.pri
-    p.risk_label = state.risk_label
-    p.risk_color = state.risk_color
+    score = compute_pri(state.factors, state.weights)
+    p.pri = score["pri"]
+    p.risk_label = score["label"]
+    p.risk_color = score["color"]
+    from uuid import uuid4
+    db.add(RiskSnapshot(id=str(uuid4()), project_id=project_id,
+        formula_version=score["formula_version"],
+        snapshot_json=json.dumps(dict(score, factors=state.factors.model_dump(),
+            weights=state.weights or DEFAULT_WEIGHTS, weights_source=state.weights_source,
+            factor_insights=state.factor_insights), ensure_ascii=False)))
     p.weights_json = json.dumps(state.weights or {})
     p.weights_source = state.weights_source
     p.factor_insights_json = json.dumps(state.factor_insights or {})
@@ -387,6 +413,9 @@ def delete_project(project_id: int, db: Session = Depends(get_db)):
     p = db.query(Project).filter(Project.id == project_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Project not found")
+    from workspace_models import ExtractionJob, OperationalWorkspace, ProjectFile
+    for model in (ExtractionJob, OperationalWorkspace, RiskSnapshot, ProjectFile):
+        db.query(model).filter(model.project_id == project_id).delete(synchronize_session=False)
     db.delete(p)
     db.commit()
     return {"deleted": project_id}
@@ -435,6 +464,7 @@ def compute_project_state(state: ProjectState, response: Response):
         "risk_label": pri_data["label"],
         "risk_color": pri_data["color"],
         "factor_breakdown": pri_data["breakdown"],
+        "formula_version": pri_data["formula_version"],
         "weights": weights,
         "risk_bars": derive_risk_bars(state.factors),
         "impact": derive_impact(pri_data["pri"]),
@@ -560,6 +590,17 @@ def timeline_foreaction(req: TimelineRequest):
         f"- {e.date}: {e.title} — {e.description} [{e.category}, {e.severity} severity]"
         for e in req.events
     ) or "No events recorded yet."
+    if req.project_id is not None:
+        from workspace import get_workspace
+        with SessionLocal() as db:
+            operational = get_workspace(req.project_id, db)
+        records = [
+            {key: activity[key] for key in (
+                "id", "code", "name", "original_finish", "current_finish",
+                "actual_finish", "status", "progress", "vendor_id", "source",
+            )} for activity in operational["activities"]
+        ]
+        events_text = "User-entered events (unverified):\n" + events_text[:1500] + "\nApproved activity register:\n" + json.dumps(records, ensure_ascii=False)[:3300]
 
     rounds = []
     critique = None

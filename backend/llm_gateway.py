@@ -39,6 +39,8 @@ def _status():
 def _answered(role):
     with _lock:
         _state["active_provider"] = role
+        if role in ("primary", "fallback", "local"):
+            _state["last_error"] = None
         if role == "cache":
             _state["hits"] += 1
 
