@@ -38,7 +38,7 @@ export default function WhatIf() {
 
   async function runSim() {
     setAiText('')
-    const res = await api.analyseSimulation({ factors: sim, project_name: projectName })
+    const res = await api.computeProject({ factors: sim, project_name: projectName, use_ai_weights: false })
     setResult(res)
   }
 
@@ -59,7 +59,7 @@ export default function WhatIf() {
 
   return (
     <div style={{ padding: '22px 24px' }}>
-      <PageHeader title="What-If Simulation" subtitle="Adjust parameters and see how PRI responds. AI foreaction powered by Gemini." />
+      <PageHeader title="What-If Simulation" subtitle="Adjust parameters and see how PRI responds. Request AI analysis separately." />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
         <Card>
           <SectionTitle style={{ marginBottom: 18 }}>Adjust Scenario Parameters</SectionTitle>

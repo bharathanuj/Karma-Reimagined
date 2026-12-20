@@ -1,3 +1,4 @@
+import ExtractionMethod from '../components/ExtractionMethod.jsx'
 import React, { useCallback, useState } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { useProject } from '../ProjectContext.jsx'
@@ -92,17 +93,7 @@ export default function Upload({ onNavigate }) {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, alignItems: 'start' }}>
         <Card>
           <SectionTitle style={{ marginBottom: 14 }}>Document Upload</SectionTitle>
-          <label style={{display:'block', marginBottom:12, fontSize:13}}>
-            Extraction method{' '}
-            <select value={method} disabled={stage === 'analysing'} onChange={e => setMethod(e.target.value)}>
-              <option value="hybrid">Hybrid · local reading + AI</option>
-              <option value="direct">Direct AI · send original file</option>
-            </select>
-          </label>
-          <p style={{fontSize:12, color:'var(--text-muted)'}}>
-            {method === 'direct' ? 'Sends the entire file to configured providers. Requires file support.'
-              : 'Sends extracted text and PDF page images to configured providers.'}
-          </p>
+          <ExtractionMethod method={method} setMethod={setMethod} busy={stage === 'analysing'} />
           <div {...getRootProps()} style={{
             border: `2px dashed ${isDragActive ? 'rgba(56,189,248,0.6)' : 'rgba(255,255,255,0.12)'}`,
             borderRadius: 10, padding: '32px 20px', textAlign: 'center', cursor: 'pointer',

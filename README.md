@@ -1,102 +1,111 @@
-# Project Karma — Predictive Risk Intelligence
+# Project KARMA
 
-AI-driven early warning engine for infrastructure megaprojects, with local persistence.
+KARMA tracks construction risk factors, project history and timeline events. The Python PRI engine works without AI. Model output is advisory and can be wrong. Review extracted evidence before making decisions.
 
-## What's in this build
+## Run locally on Windows
 
-- **SQLite persistence** — companies, projects, events, factor weights & insights, document history all saved locally in `backend/karma.db`. Data survives page refreshes and server restarts.
-- **Sidebar workspace** — right-side drawer for managing companies, listing/loading/deleting saved projects, and browsing recent document uploads per project.
-- **Light / dark theme toggle** — monotone AETHELGARD-inspired palette (blood-red accent on near-black or near-white). Preference persists in `localStorage`.
-- **Multi-agent AI pipeline** — Analyst + Verifier loop on Timeline, dynamic AI-suggested formula weights, factor inference from project description or uploaded documents.
-
-## Stack
-
-| Layer     | Tech                                       |
-|-----------|--------------------------------------------|
-| Frontend  | React 18 + Vite                            |
-| Backend   | Python 3.11+ · FastAPI · SQLAlchemy 2.x    |
-| Database  | SQLite (single-file, zero-config)          |
-| AI        | Ollama Cloud — `gpt-oss:20b-cloud`         |
-
-## Setup
-
-### 1. Get an Ollama Cloud API key
-
-1. Sign up at https://ollama.com/signup
-2. Create a key at https://ollama.com/settings/keys
-
-### 2. Backend
+Use Python 3.11+ and Node.js with npm. From the project root run the following in PowerShell.
 
 ```powershell
 cd backend
-copy .env.example .env
-# open .env, paste OLLAMA_API_KEY
-
 python -m venv .venv
-.venv\Scripts\activate
-python -m pip install -r requirements.txt
-
-# Windows PowerShell — set env var for this session
-$env:OLLAMA_API_KEY = "your-key-here"
-python -m uvicorn main:app --reload --port 8000
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+# Edit .env, then start the API
+.\.venv\Scripts\python.exe -m uvicorn main:app --port 8000
 ```
 
-The database file `karma.db` is created next to `main.py` on first startup. Delete it to reset all data.
-
-### 3. Frontend
+In another terminal run `cd frontend`, `npm.cmd ci` and `npm.cmd run dev`. Open http://localhost:5173. See http://127.0.0.1:8000/docs for route contracts. Run these checks from the project root.
 
 ```powershell
-cd frontend
-npm install
-npm run dev
+backend\.venv\Scripts\python.exe -m unittest discover -s backend -v
+npm.cmd --prefix frontend run build
 ```
 
-Then open http://localhost:5173.
+## Backend configuration
+
+Use only backend/.env for credentials. Leave unused providers blank. Restart the API after changes. Example values follow. Select models actually available to your account and check provider quotas before enabling hosted calls.
+
+```dotenv
+LLM_PRIMARY_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_PRIMARY_API_KEY=
+LLM_PRIMARY_MODEL=gemini-2.5-flash
+LLM_FALLBACK_BASE_URL=https://api.groq.com/openai/v1
+LLM_FALLBACK_API_KEY=
+LLM_FALLBACK_MODEL=llama-3.3-70b-versatile
+LLM_LOCAL_BASE_URL=http://localhost:11434/v1
+LLM_LOCAL_MODEL=gemma3:4b
+LLM_LOCAL_TIMEOUT=30
+CACHE_ENABLED=true
+DEMO_MODE=false
+```
+
+For local-only use, leave both hosted keys blank, start Ollama and run `ollama pull gemma3:4b`. Choose a vision model for PDF page images. To use OpenRouter set the appropriate URL to `https://openrouter.ai/api/v1` and supply its key and exact model ID. A provider may refuse file types, impose smaller context limits or bill for file processing. Only configure providers approved to receive project data. A retry or fallback may send the same data to several providers.
+
+See the [Gemini compatibility guide](https://ai.google.dev/gemini-api/docs/openai), [Groq endpoint](https://console.groq.com/docs/openai), [Ollama structured output guide](https://docs.ollama.com/capabilities/structured-outputs) and [OpenRouter PDF guide](https://openrouter.ai/docs/guides/overview/multimodal/pdfs).
 
 ## Architecture
 
-```
-project-karma/
-├── backend/
-│   ├── main.py         # FastAPI app: AI + persistence routes
-│   ├── db.py           # SQLAlchemy models + session management
-│   ├── karma.db        # SQLite database (auto-created)
-│   ├── requirements.txt
-│   └── .env.example
-└── frontend/src/
-    ├── App.jsx                  # Wires ThemeProvider + ProjectProvider + Sidebar
-    ├── ProjectContext.jsx       # In-session state + save/load actions
-    ├── ThemeContext.jsx         # Light/dark toggle
-    ├── api.js                   # Full API client
-    ├── index.css                # Design system: CSS variables per theme
-    ├── components/
-    │   ├── Nav.jsx              # Nav with theme + sidebar toggle
-    │   ├── FormulaStrip.jsx     # Dynamic PRI formula (AI weights, editable)
-    │   ├── Sidebar.jsx          # Right-drawer workspace
-    │   └── ui.jsx               # Card, Button, Badge, RiskBar, etc.
-    └── pages/
-        ├── Setup.jsx            # Redesigned to AETHELGARD tokens
-        ├── Dashboard.jsx        # Redesigned to AETHELGARD tokens
-        ├── Timeline.jsx         # Multi-agent verification
-        ├── WhatIf.jsx           # Slider simulation + AI foreaction
-        ├── Upload.jsx           # Auto-pipeline upload → sliders update
-        └── StaticPages.jsx      # Decision, Intelligence, Architecture
-                                 #   (inherit palette via shared components)
+```mermaid
+flowchart TD
+  UI[React + Vite + Chart.js] --> API[FastAPI]
+  API --> PRI[pri.py weighted factors]
+  API --> SQLite[(SQLite via SQLAlchemy)]
+  API --> Docs[Hybrid or direct upload]
+  API --> Tasks[Weights, factors, scenario, analyst and verifier]
+  Docs --> Gateway
+  Tasks --> Gateway[LLM gateway and Pydantic validation]
+  Gateway --> Cache[(llm_cache)]
+  Gateway --> Offline[Demo only: exact recorded responses]
+  Gateway --> Primary --> Fallback --> Local[Local Ollama]
+  Local --> Unavailable[AI analysis unavailable]
 ```
 
-## Persistence API
+PRI uses fixed Python scoring for a given set of factors and weights. Optional AI weights are validated before scoring. If generation fails the initial calculation uses default weights. Users can adjust them manually. The timeline runs an analyst and a separate verifier for up to four rounds. Only validated verdicts can approve an analysis.
 
-| Method  | Path                                    | Purpose                                 |
-|---------|-----------------------------------------|-----------------------------------------|
-| GET     | `/api/companies`                        | List all companies                      |
-| POST    | `/api/companies`                        | Create a company                        |
-| GET     | `/api/companies/{id}/projects`          | List projects for a company             |
-| POST    | `/api/projects`                         | Create a project                        |
-| GET     | `/api/projects/{id}`                    | Load full project state                 |
-| POST    | `/api/projects/{id}/save`               | Snapshot save current state             |
-| DELETE  | `/api/projects/{id}`                    | Delete a project (cascades events/docs) |
-| POST    | `/api/projects/{id}/documents`          | Log an uploaded document to history     |
+The gateway checks matching cached entries for configured models before making a live call. Each provider has two attempts with a 30-second timeout per request and short backoff. On slow CPUs set LLM_LOCAL_TIMEOUT=180 to extend only the local request timeout. Invalid JSON triggers repair on the remaining attempt. The status badge shows the last response source across this API process. GET /api/ai/status exposes configuration availability, last sanitized error and cache hits divided by cache-enabled requests. Availability means configured, without a paid probe. The SQLite file backend/karma.db contains project data and cached responses. Protect it like the original documents.
 
-## Note on CSS scope
+## Upload methods
 
-This build introduces a full design token system and fully redesigns the Setup and Dashboard pages to match the AETHELGARD monotone aesthetic. The other pages (Decision, Intelligence, What-If, Timeline, Upload, Architecture) inherit the new palette automatically through the shared `<Card>`, `<Button>`, `<Badge>` etc. components — they look consistent with the new theme, but weren't rewritten pixel-for-pixel this pass.
+Select a method on Setup or Upload before dropping a file. The multipart POST /api/document/process accepts file and method. The default is hybrid. Both return the existing dashboard response shape and only supported factors should be populated. The dashboard applies returned values to untouched defaults and adds extracted events. Use the benchmark below for comparisons to avoid double updates.
+
+* **hybrid** reads UTF-8 TXT/CSV, DOCX body paragraphs and tables, XLSX cells with saved values, and PDF text. Sparse PDF pages and pages with external objects also go to a vision model. Office drawings, embedded charts and formulas without saved results may be missed. Evidence summaries reduce text over 6,000 characters before final extraction. Limits are 8 MiB per file, 40 MiB expanded Office data, 72,000 extracted characters, 60 PDF pages and 12 vision pages. Split larger inputs.
+* **direct** sends the original PDF, DOCX or XLSX bytes as a base64 file part to a hosted chat endpoint supporting that format. Local Ollama does not accept those parts. UTF-8 TXT/CSV goes directly as full text up to 6,000 characters. Direct mode bypasses local document parsing and summarization. For short text the two paths use essentially the same source, so a comparison on text cannot establish PDF or Office accuracy. Provider support for one file type does not imply support for others.
+
+## Measure extraction accuracy
+
+Prepare a held-out, representative set with human-reviewed labels before running either method. Put the original files and a labels.json manifest in the ignored private/ directory. Each path is relative to the manifest. Example label format only:
+
+```json
+[{"file":"report.pdf","expected":{"material_delay_days":7,"rfis_pending":3,"vendor_payment_pending":false,"weather_disruption_days":null}}]
+```
+
+Use integers for material_delay_days (0–20), rfis_pending (0–20), labour_strength_pct (40–120), weather_disruption_days (0–10), equipment_downtime_pct (0–100) and safety_incident_rate (0 low, 1 medium, 2 high). Use a boolean for vendor_payment_pending. Explicit null means a reviewer confirmed absence. Omit unreviewed fields.
+
+```powershell
+backend\.venv\Scripts\python.exe scripts/compare_extraction.py private/labels.json
+```
+
+The command runs both methods live without caching and writes private/labels.results.json plus a printable private/labels.results.html report. It includes file hashes, field-level expected and observed values, final model, failures and a paired subset limited to files completed by both methods. It does not modify project state. Store results privately and preserve each run before repeating.
+
+* Field accuracy = (exact values + correctly absent fields) / reviewed fields on completed files.
+* Present-value accuracy = exact values / reviewed fields with a stated value. Missing answers count as misses.
+* Report both metrics with completed/attempted counts, paired sample size, unsupported fields and document types. No denominator means null, never a fabricated percentage. A failed run is reported separately and excluded from field denominators. Compare using the same provider and model where possible.
+
+These checks cover seven dashboard values. They do not measure OCR character accuracy, event completeness, summary quality or future prediction accuracy. The model's confidence is self-reported. Do not use it as evidence of measured accuracy.
+
+## Record and replay genuine demo responses
+
+Create private/demo.json with exact request bodies from the demo workflow and original files beside it. Stored project history contains summaries, so the recorder needs the original documents.
+
+```json
+[
+  {"route":"factors/infer","body":{"project_name":"Site","context_text":"Three RFIs pending."}},
+  {"route":"project/compute","body":{"project_name":"Site","factors":{"rfis_pending":3},"use_ai_weights":true}},
+  {"route":"simulation/analyse","body":{"project_name":"Site","factors":{"rfis_pending":3}}},
+  {"route":"timeline/foreaction","body":{"project_name":"Site","pri":5,"events":[]}},
+  {"route":"document/process","file":"report.pdf","method":"hybrid"}
+]
+```
+
+Run `backend\.venv\Scripts\python.exe scripts/record_demo.py private/demo.json`. This explicitly enables live generation for the recorder and bypasses the cache. Each validated call, including summaries and timeline rounds, is saved under backend/demo_fixtures. Keep recordings private. Set DEMO_MODE=true and restart FastAPI to replay. No model network calls occur during replay. Set CACHE_ENABLED=false to use recordings exclusively. Exact task, messages and schema must match. Changed inputs need a new recording. Missing answers return an unavailable state. Set DEMO_MODE=false to resume live requests.

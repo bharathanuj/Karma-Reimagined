@@ -1,25 +1,23 @@
-import hashlib
-from db import LLMCache, SessionLocal
-from sqlalchemy.exc import SQLAlchemyError
-import re
-import json
-from pydantic import ValidationError
 """Backend-only chat gateway. Never log prompts, keys or provider error bodies."""
+import hashlib
+import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
+from threading import Lock
 
 from dotenv import load_dotenv
-from openai import OpenAI
 from fastapi import HTTPException
+from openai import OpenAI
+from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
+
+from db import LLMCache, SessionLocal
 
 load_dotenv(Path(__file__).with_name(".env"))
 log = logging.getLogger("uvicorn.error")
-
-
-from threading import Lock
-
 _lock = Lock()
 _state = dict(active_provider=None, last_error=None, hits=0, checks=0)
 
@@ -117,23 +115,27 @@ def generate(task, messages, response_schema=None, temperature=0.2) -> dict | st
         except (OSError, ValueError, KeyError, TypeError):
             _answered("unavailable")
             raise HTTPException(503, "AI analysis unavailable. No matching recorded response.")
+    needs_file = any(isinstance(msg["content"], list) and any(
+        part.get("type") == "file" for part in msg["content"]) for msg in messages)
     for role, url, key, model in providers:
         # Ollama chat accepts text and images, but not arbitrary file parts.
-        if role == "local" and any(
-            part.get("type") == "file" for msg in messages if isinstance(msg["content"], list)
-            for part in msg["content"]
-        ):
+        if role == "local" and needs_file:
             continue
+        timeout = float(os.getenv("LLM_LOCAL_TIMEOUT", "30")) if role == "local" else 30
         conversation = messages
         for attempt in range(2):
             try:
-                with OpenAI(base_url=url, api_key=key, timeout=30, max_retries=0) as client:
+                with OpenAI(base_url=url, api_key=key, timeout=timeout, max_retries=0) as client:
                     reply = client.chat.completions.create(
                         model=model, messages=conversation, temperature=temperature,
-                        **({"response_format":{"type":"json_object"}} if role == "local" and response_schema else {}),
+                        **({"response_format": {
+                            "type":"json_schema", "json_schema":{
+                                "name":response_schema.__name__, "schema":response_schema.model_json_schema()
+                            }
+                        }} if role == "local" and response_schema else {}),
                     )
-                result = reply.choices[0].message.content.strip()
-                if not result:
+                result = (reply.choices[0].message.content or "").strip()
+                if not result and not response_schema:
                     raise ValueError("empty response")
                 if response_schema:
                     raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", result, flags=re.I)
@@ -157,4 +159,6 @@ def generate(task, messages, response_schema=None, temperature=0.2) -> dict | st
                 if not attempt:
                     time.sleep(0.4)
     _answered("unavailable")
+    if needs_file:
+        raise HTTPException(503, "AI analysis unavailable. Direct binary uploads require a hosted provider that accepts this file type. Try hybrid.")
     raise HTTPException(503, "AI analysis unavailable")

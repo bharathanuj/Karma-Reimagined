@@ -147,3 +147,49 @@ class Tests(unittest.TestCase):
         self.assertIsNone(summarize([compare({},actual)])["field_accuracy"])
         with self.assertRaises(ValueError):
             compare({"rfis_pending":False}, actual)
+
+    def test_pdf_vision_and_chunking(self):
+        import documents as d
+        from PIL import Image
+        from io import BytesIO
+        page = BytesIO()
+        Image.new("RGB", (40, 50), "white").save(page, format="PDF")
+        with patch.object(d, "_summary", return_value="evidence") as summary:
+            self.assertIn("evidence", d.read_text("scan.pdf", page.getvalue()))
+            self.assertEqual(summary.call_args.args[0]["type"], "image_url")
+            with patch.object(d, "generate", return_value={"inferred_factors":{}}):
+                d.analyse("report.txt", text="a"*6000 + "important last line")
+            self.assertEqual(summary.call_count, 3)
+            self.assertIn("last line", summary.call_args.args[0]["text"])
+
+    @patch.dict(os.environ, {"LLM_LOCAL_MODEL":"test"}, clear=True)
+    @patch("llm_gateway.time.sleep")
+    def test_invalid_verdict_never_approved(self, sleep):
+        def send(client, request, **kwargs):
+            return httpx.Response(200, request=request, json={"choices":[{"message":{"content":"{}"}}]})
+        with patch.object(httpx.Client, "send", send), self.assertRaises(gateway.HTTPException):
+            main.agent_verifier("site",5,"","")
+        self.assertEqual(sleep.call_count,1)
+
+    def test_paired_report(self):
+        import evaluation
+        from report import render
+        from unittest.mock import Mock
+        source = Mock()
+        source.name = "<review>.pdf"
+        source.read_bytes.return_value = b"report"
+        outputs = [{"inferred_factors":{"rfis_pending":3}}, gateway.HTTPException(503, "offline")]
+        with patch.object(evaluation.documents, "process", side_effect=outputs):
+            report = evaluation.evaluate([(source, {"rfis_pending":3})])
+        self.assertEqual(report["results"]["hybrid"]["field_accuracy"], 1)
+        self.assertEqual(report["results"]["direct"]["failed"], 1)
+        self.assertIsNone(report["paired"]["hybrid"]["field_accuracy"])
+        self.assertIn("&lt;review&gt;.pdf", render(report))
+
+    @patch.dict(os.environ, {"LLM_LOCAL_MODEL":"test"}, clear=True)
+    def test_direct_binary_requires_file_support(self):
+        with TestClient(main.app) as client, patch.object(gateway, "OpenAI") as sdk:
+            r = client.post("/api/document/process", data={"method":"direct"},
+                            files={"file":("site.pdf",b"content")})
+            self.assertEqual(r.status_code,503)
+            sdk.assert_not_called()

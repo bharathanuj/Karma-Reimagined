@@ -13,6 +13,7 @@ def main():
     args = parser.parse_args()
     os.environ.update(CACHE_ENABLED="false", RECORD_DEMO="false")
     from evaluation import evaluate
+    from report import render
     from llm_gateway import _enabled
     if _enabled("DEMO_MODE"):
         parser.error("Disable DEMO_MODE for a live evaluation")
@@ -22,6 +23,7 @@ def main():
     report = evaluate([(args.manifest.parent / c["file"], c.get("expected", {})) for c in cases])
     target = args.manifest.with_suffix(".results.json")
     target.write_text(json.dumps(report, indent=2), encoding="utf8")
+    target.with_suffix(".html").write_text(render(report), encoding="utf8")
     print(json.dumps(report["results"], indent=2))
     print("Paired results and field details saved to", target)
 

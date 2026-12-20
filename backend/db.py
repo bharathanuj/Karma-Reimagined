@@ -14,7 +14,7 @@ Design choices:
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import (
@@ -166,4 +166,4 @@ class LLMCache(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     response_json: Mapped[str] = mapped_column(Text)
     provider: Mapped[str] = mapped_column(String(32))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))

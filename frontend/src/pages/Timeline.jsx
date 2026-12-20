@@ -54,6 +54,7 @@ function VerificationRound({ round }) {
 export default function Timeline() {
   const { events, computed, projectName } = useProject()
   const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [showTrail, setShowTrail] = useState(false)
 
@@ -68,6 +69,7 @@ export default function Timeline() {
   }
 
   async function runAnalysis() {
+    setError('')
     setLoading(true)
     setResult(null)
     try {
@@ -77,6 +79,8 @@ export default function Timeline() {
         pri: computed.pri,
       })
       setResult(res)
+    } catch (err) {
+      setError(err.message)
     } finally {
       setLoading(false)
     }
@@ -94,6 +98,7 @@ export default function Timeline() {
 
       {events.length > 0 && (
         <div style={{ maxWidth: 680, margin: '0 auto' }}>
+          {error && <p role="alert">{error}</p>}
           <Button onClick={runAnalysis} disabled={loading} style={{ width: '100%', justifyContent: 'center' }}>
             {loading ? <><Spinner /> Running Analyst ⇄ Verifier loop…</> : '✦ Run AI Cascade Analysis (Multi-Agent Verified)'}
           </Button>

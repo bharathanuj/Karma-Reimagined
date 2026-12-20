@@ -1,3 +1,4 @@
+import ExtractionMethod from '../components/ExtractionMethod.jsx'
 import React, { useState, useCallback } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { useProject } from '../ProjectContext.jsx'
@@ -89,6 +90,7 @@ function EventForm({ onAdd }) {
 }
 
 function FileExtractor({ onExtracted, onFactorsInferred }) {
+  const [method, setMethod] = useState('hybrid')
   const [state, setState] = useState('idle')
   const [error, setError] = useState('')
 
@@ -97,7 +99,7 @@ function FileExtractor({ onExtracted, onFactorsInferred }) {
     const f = accepted[0]
     setState('analysing'); setError('')
     try {
-      const analysis = await api.processDocument(f)
+      const analysis = await api.processDocument(f, method)
       if (analysis.extracted_events?.length) onExtracted(analysis.extracted_events)
       if (analysis.inferred_factors && Object.keys(analysis.inferred_factors).length > 0) {
         onFactorsInferred(analysis.inferred_factors, analysis.factor_insights)
@@ -106,11 +108,13 @@ function FileExtractor({ onExtracted, onFactorsInferred }) {
     } catch (err) {
       setState('error'); setError(err.message)
     }
-  }, [onExtracted, onFactorsInferred])
+  }, [onExtracted, onFactorsInferred, method])
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop, multiple: false })
 
   return (
+    <div>
+    <ExtractionMethod method={method} setMethod={setMethod} busy={state === 'analysing'} />
     <div {...getRootProps()} style={{
       border: `1px dashed ${isDragActive ? 'var(--accent-border)' : 'var(--border-strong)'}`,
       borderRadius: 'var(--radius)',
@@ -129,6 +133,7 @@ function FileExtractor({ onExtracted, onFactorsInferred }) {
         {state === 'error' && `Error: ${error}`}
       </div>
       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>PDF · DOCX · XLSX · CSV · TXT</div>
+    </div>
     </div>
   )
 }
