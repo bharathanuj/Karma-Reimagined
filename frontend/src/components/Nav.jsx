@@ -4,6 +4,32 @@ import { useTheme } from '../ThemeContext.jsx'
 const PAGES = ['setup', 'dashboard', 'decision', 'timeline', 'intelligence', 'whatif', 'upload', 'architecture']
 const PAGE_LABELS = ['Setup', 'Dashboard', 'Decision', 'Timeline', 'Intelligence', 'What-If', 'Upload', 'Architecture']
 
+function AIStatus() {
+  const [status, setStatus] = React.useState(null)
+  React.useEffect(() => {
+    const controller = new AbortController()
+    const update = async () => {
+      try {
+        const res = await fetch('/api/ai/status', { signal: controller.signal })
+        if (res.ok) setStatus(await res.json())
+        else setStatus(null)
+      } catch { if (!controller.signal.aborted) setStatus(null) }
+    }
+    update()
+    const timer = setInterval(update, 5000)
+    return () => { clearInterval(timer); controller.abort() }
+  }, [])
+  const provider = status?.active_provider || (status?.demo_mode ? 'demo' :
+    status?.configured?.length ? 'ready' : 'unavailable')
+  const color = provider === 'primary' ? '#22ad72' :
+    ['local', 'fallback'].includes(provider) ? '#da941d' : '#888'
+  return <span role="status" title={status?.last_error || 'Last AI response'}
+    style={{fontSize:11, whiteSpace:'nowrap', color:'var(--text-muted)'}}>
+    <span style={{color}}>● </span>
+    {provider === 'unavailable' ? 'AI analysis unavailable' : 'AI · ' + provider}
+  </span>
+}
+
 export default function Nav({ activePage, onNavigate, onToggleSidebar }) {
   const { theme, toggle } = useTheme()
 
@@ -36,6 +62,7 @@ export default function Nav({ activePage, onNavigate, onToggleSidebar }) {
         </div>
       </div>
 
+      <AIStatus />
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
         {PAGES.map((page, i) => (

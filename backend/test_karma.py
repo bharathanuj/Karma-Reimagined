@@ -127,3 +127,9 @@ class Tests(unittest.TestCase):
             self.assertEqual(result["rounds_used"],2)
             self.assertEqual([c.args[0] for c in gen.call_args_list],["analyst","verifier"]*2)
             self.assertIn("review",gen.call_args_list[2].args[1][0]["content"])
+
+    def test_status(self):
+        with TestClient(main.app) as client:
+            data = client.get("/api/ai/status").json()
+            self.assertIn("cache_hit_rate", data)
+            self.assertNotIn("API_KEY", str(data))

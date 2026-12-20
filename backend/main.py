@@ -4,6 +4,7 @@ from fastapi import Form
 from pri import RiskFactors, DEFAULT_WEIGHTS, compute_pri
 import schemas
 import json
+import llm_gateway
 from llm_gateway import generate
 from fastapi import FastAPI, Response, HTTPException, UploadFile, File, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -238,6 +239,11 @@ def derive_recommendations(f: RiskFactors) -> list[dict]:
 
 def ask(task, prompt, schema):
     return generate(task, [{"role": "user", "content": prompt}], schema)
+
+
+@app.get("/api/ai/status")
+def ai_status():
+    return llm_gateway._status()
 
 
 @app.get("/health")
