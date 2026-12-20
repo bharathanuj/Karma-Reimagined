@@ -114,11 +114,11 @@ class Tests(unittest.TestCase):
         with patch.object(d, "generate", return_value={"inferred_factors":{}}) as gen:
             with TestClient(main.app) as c:
                 for method in ("direct", "hybrid"):
-                    r = c.post("/api/document/process",files={"file":("x.txt",b"abc")},data={"method":method})
+                    r = c.post("/api/document/process",files={"file":("x.pdf" if method=="direct" else "x.txt",b"abc")},data={"method":method})
                     self.assertEqual(r.status_code,200)
                     self.assertEqual(gen.call_args.args[0],"document_"+method)
                     if method == "direct":
-                        self.assertEqual(gen.call_args.args[1][0]["content"][1]["file"]["file_data"],"data:text/plain;base64,YWJj")
+                        self.assertEqual(gen.call_args.args[1][0]["content"][1]["file"]["file_data"],"data:application/pdf;base64,YWJj")
 
     def test_timeline(self):
         with patch.object(main,"generate",side_effect=[{"analysis":"a"},{"approved":False,"critique":"review","confidence":20},
@@ -133,3 +133,17 @@ class Tests(unittest.TestCase):
             data = client.get("/api/ai/status").json()
             self.assertIn("cache_hit_rate", data)
             self.assertNotIn("API_KEY", str(data))
+
+    def test_accuracy(self):
+        from evaluation import compare, summarize
+        expected = dict(rfis_pending=3, vendor_payment_pending=False, material_delay_days=7,
+                        labour_strength_pct=None, equipment_downtime_pct=None)
+        actual = dict(rfis_pending=3, vendor_payment_pending=True, labour_strength_pct=70)
+        report = summarize([compare(expected, actual), {"error":"unavailable"}])
+        self.assertEqual(report["field_accuracy"], 2/5)
+        self.assertEqual(report["present_value_accuracy"], 1/3)
+        self.assertEqual(report["failed"], 1)
+        self.assertEqual(report["counts"]["unsupported"], 1)
+        self.assertIsNone(summarize([compare({},actual)])["field_accuracy"])
+        with self.assertRaises(ValueError):
+            compare({"rfis_pending":False}, actual)

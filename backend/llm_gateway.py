@@ -118,12 +118,19 @@ def generate(task, messages, response_schema=None, temperature=0.2) -> dict | st
             _answered("unavailable")
             raise HTTPException(503, "AI analysis unavailable. No matching recorded response.")
     for role, url, key, model in providers:
+        # Ollama chat accepts text and images, but not arbitrary file parts.
+        if role == "local" and any(
+            part.get("type") == "file" for msg in messages if isinstance(msg["content"], list)
+            for part in msg["content"]
+        ):
+            continue
         conversation = messages
         for attempt in range(2):
             try:
                 with OpenAI(base_url=url, api_key=key, timeout=30, max_retries=0) as client:
                     reply = client.chat.completions.create(
                         model=model, messages=conversation, temperature=temperature,
+                        **({"response_format":{"type":"json_object"}} if role == "local" and response_schema else {}),
                     )
                 result = reply.choices[0].message.content.strip()
                 if not result:

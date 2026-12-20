@@ -129,7 +129,16 @@ def analyse(name, text=None, data=None):
     parts = [{"type":"text", "text":prompt}]
     if data is not None:
         ext = check_file(name, data)
-        parts.append({"type":"file", "file":{"filename":name[:200], "file_data":_data(MIME[ext], data)}})
+        if ext in ("txt", "csv"):
+            try:
+                original = data.decode("utf-8-sig")
+            except UnicodeError:
+                raise HTTPException(422, "Direct text input requires UTF-8.") from None
+            if len(original) > CHUNK:
+                raise HTTPException(413, "Direct text limit is 6,000 characters. Split or use hybrid.")
+            parts[0]["text"] += "\nOriginal file:\n" + original
+        else:
+            parts.append({"type":"file", "file":{"filename":name[:200], "file_data":_data(MIME[ext], data)}})
         task = "document_direct"
     else:
         if not text or not text.strip():
