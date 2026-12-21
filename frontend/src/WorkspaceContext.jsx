@@ -29,7 +29,7 @@ export function WorkspaceProvider({ children }) {
         workspaceRequest(projectId), workspaceRequest(projectId, '/jobs'),
       ])
       if (generation.current === current) {
-        setState(previous => previous?.revision > next.revision ? previous : next)
+        setState(previous => previous?.projectId === projectId && previous.revision > next.revision ? previous : { ...next, projectId })
         setJobs(nextJobs)
       }
     } catch (err) { if (generation.current === current) setError(err.message) }
@@ -53,7 +53,7 @@ export function WorkspaceProvider({ children }) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: state.revision, actor, action, payload }),
     })
-    if (current === generation.current) setState(next)
+    if (current === generation.current) setState({ ...next, projectId })
     return next
   }
 
@@ -69,7 +69,7 @@ export function WorkspaceProvider({ children }) {
     setActor(value)
     sessionStorage.setItem('karma-actor', value)
   }
-  return <Context.Provider value={{ projectId, state, jobs, actor, setActor: setPerson, error,
+  return <Context.Provider value={{ projectId, state: state?.projectId === projectId ? state : null, jobs, actor, setActor: setPerson, error,
     setError, busy, run, command, reload, selectedActivity, setSelectedActivity }}>{children}</Context.Provider>
 }
 

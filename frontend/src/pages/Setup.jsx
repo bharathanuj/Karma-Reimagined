@@ -173,7 +173,7 @@ export default function Setup({ onComplete }) {
   }
 
   return (
-    <div className="risk-setup" style={{ padding: '24px', maxWidth: 1440, margin: '0 auto' }}>
+    <div id="risk-assessment" className="risk-setup" style={{ padding: '24px', maxWidth: 1440, margin: '0 auto' }}>
       <PageHeader
         title="Project risk assessment"
         subtitle="Review the factors and supporting documents used to calculate PRI."

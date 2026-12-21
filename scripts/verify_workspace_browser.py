@@ -16,7 +16,6 @@ def main():
     folder = Path(__file__).resolve().parents[1] / "private" / "architecture-validation"
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        fixture.baseline()
         response = fixture.client.post(f"/api/projects/{fixture.project_id}/save", json={
             "project_id":fixture.project_id, "factors":{}, "weights":DEFAULT_WEIGHTS,
         })
@@ -41,9 +40,16 @@ def main():
 
             page.route("**/api/**", backend)
             page.goto("http://localhost:5173", wait_until="networkidle")
+            expect(page.locator(".nav-tabs button")).to_have_count(1)
             page.get_by_title("Toggle sidebar").click()
             page.locator("aside select").select_option(label="Controlled company (1)")
             page.get_by_role("button", name="Load", exact=True).click()
+            expect(page.get_by_role("heading", name="Approve the project baseline")).to_be_visible()
+            expect(page.locator(".nav-tabs button")).to_have_count(1)
+            expect(page.get_by_role("button", name="Publish reviewed baseline")).to_be_disabled()
+            fixture.baseline()
+            expect(page.locator("nav").get_by_role("button", name="Dashboard", exact=True)).to_be_visible(timeout=12000)
+            page.locator("nav").get_by_role("button", name="Dashboard", exact=True).click()
             expect(page.get_by_text("Verified completion", exact=True)).to_be_visible()
             page.locator(".schedule-row").first.click()
             expect(page.get_by_role("heading", name="Activity Tracker")).to_be_visible()
@@ -77,6 +83,8 @@ def main():
             expect(page.get_by_text("50%", exact=True).first).to_be_visible()
             page.screenshot(path=str(folder/"dashboard.png"), full_page=True)
             page.get_by_role("button", name="Setup", exact=True).click()
+            expect(page.get_by_role("button", name="Publish reviewed baseline")).to_be_disabled()
+            page.get_by_role("button", name="Dashboard", exact=True).click()
             expect(page.get_by_role("heading", name="Project risk assessment", exact=True)).to_be_visible()
             expect(page.get_by_text("Secondary risk factors and document analysis", exact=True)).to_have_count(0)
             slider = page.locator('input[type="range"]').first

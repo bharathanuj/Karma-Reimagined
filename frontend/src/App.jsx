@@ -4,7 +4,7 @@ import FormulaStrip from './components/FormulaStrip.jsx'
 import Sidebar from './components/Sidebar.jsx'
 import { ProjectProvider, useProject } from './ProjectContext.jsx'
 import { ThemeProvider } from './ThemeContext.jsx'
-import { WorkspaceProvider } from './WorkspaceContext.jsx'
+import { WorkspaceProvider, useWorkspace } from './WorkspaceContext.jsx'
 import { BaselineSetup, Contracts, OperationalDecision, OperationalOverview, RiskEvidence, RiskHistory, ScheduleScenarios, SiteUpdates, Tracker, Vendors, WorkspaceArchitecture } from './pages/Workspace.jsx'
 import Setup from './pages/Setup.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -22,10 +22,14 @@ function AppContent() {
     projectName, computed, resetProject, calculationError,
   } = useProject()
 
+  const { state } = useWorkspace()
+  const ready = Boolean(activeProject && state?.schedules?.length)
+  const visiblePage = ready ? page : 'setup'
+
   const renderPage = () => {
-    switch (page) {
-      case 'setup':         return <><BaselineSetup key={activeProject?.id} /><Setup onComplete={() => setPage('dashboard')} /><RiskEvidence /><RiskHistory /></>
-      case 'dashboard':     return <><OperationalOverview onNavigate={setPage} /><Dashboard onNavigate={setPage} onOpenWorkspace={() => setSidebarOpen(true)} /></>
+    switch (visiblePage) {
+      case 'setup':         return activeProject ? <BaselineSetup key={activeProject.id} /> : <section className="workspace workspace-card"><h2>Set up your project</h2><p>Create a project or load an existing one to review its baseline.</p><button onClick={() => setSidebarOpen(true)}>Open workspace</button></section>
+      case 'dashboard':     return <><OperationalOverview onNavigate={setPage} /><Dashboard onNavigate={setPage} onOpenWorkspace={() => setSidebarOpen(true)} /><Setup onComplete={() => window.scrollTo(0, 0)} /><RiskEvidence /><RiskHistory /></>
       case 'decision':      return <><OperationalDecision /><Decision /></>
       case 'timeline':      return <><OperationalOverview onNavigate={setPage} /><Timeline /></>
       case 'whatif':        return <><ScheduleScenarios /><WhatIf /></>
@@ -53,8 +57,8 @@ function AppContent() {
 
   return (
     <>
-      <Nav activePage={page} onNavigate={setPage} onToggleSidebar={() => setSidebarOpen(o => !o)} />
-      <FormulaStrip />
+      <Nav ready={ready} activePage={visiblePage} onNavigate={setPage} onToggleSidebar={() => setSidebarOpen(o => !o)} />
+      {ready && <FormulaStrip />}
       {calculationError && <p role="alert" style={{padding:16}}>Risk calculation failed. {calculationError}</p>}
       <main>{renderPage()}</main>
       <Sidebar

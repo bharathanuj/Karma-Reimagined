@@ -167,9 +167,10 @@ def main():
                 expect(page.locator("main")).not_to_be_empty()
                 expect(page.get_by_text("Secondary PRI dashboard",exact=True)).to_have_count(0)
                 expect(page.get_by_text("Secondary risk factors and document analysis",exact=True)).to_have_count(0)
-                if name=="Setup":
+                if name=="Dashboard":
                     expect(page.get_by_role("heading",name="Project risk assessment",exact=True)).to_be_visible()
                     expect(page.get_by_label("Material delivery delay",exact=True)).to_be_visible()
+                if name=="Setup":
                     expect(page.get_by_label("Detailed project report file",exact=True)).to_be_visible()
                 if name=="Tracker":
                     expect(page.get_by_label("Schedule & tracker import file",exact=True)).to_be_visible()

@@ -34,7 +34,7 @@ function AIStatus() {
   </span>
 }
 
-export default function Nav({ activePage, onNavigate, onToggleSidebar }) {
+export default function Nav({ ready, activePage, onNavigate, onToggleSidebar }) {
   const { theme, toggle } = useTheme()
 
   return (
@@ -69,7 +69,7 @@ export default function Nav({ activePage, onNavigate, onToggleSidebar }) {
       <AIStatus />
       {/* Tabs */}
       <div className="nav-tabs" style={{ display: 'flex', gap: 2 }}>
-        {PAGES.map((page, i) => (
+        {(ready ? PAGES : PAGES.slice(0, 1)).map((page, i) => (
           <button key={page} aria-current={activePage === page ? 'page' : undefined} onClick={() => onNavigate(page)} style={{
             padding: '6px 12px',
             fontSize: 12,

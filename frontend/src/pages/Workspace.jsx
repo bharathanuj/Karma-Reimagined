@@ -249,7 +249,7 @@ export function BaselineSetup() {
       const versioned = record => ({ ...record, source: { ...record.source,
         document_version: record.source.document_version || job.id } })
       if (job.purpose === 'schedule') result.activities.push(...job.result.activities.map(versioned))
-      if (job.purpose === 'contract' || job.purpose === 'amendment') result.clauses.push(...job.result.clauses.map(versioned))
+      if (job.purpose === 'contract' && !state.schedules.length) result.clauses.push(...job.result.clauses.map(versioned))
     }
     let unmatched = 0
     let conflicts = 0
@@ -271,8 +271,8 @@ export function BaselineSetup() {
     <h2>Approve the project baseline</h2>
     <p>Retain the schedule, contract or MCA, and DPR. Review draft dates, dependencies and source excerpts before publication.</p>
     <div className="document-upload-grid">
-      <SourceImport purpose="schedule" title="Approved base schedule" description="Upload planned activities, dates, dependencies and milestones. PDF, spreadsheet or CSV export." />
-      <SourceImport purpose="contract" title="Contract or MCA" description="Upload the signed contract, concession agreement and its obligations." />
+      {!state?.schedules.length && <><SourceImport purpose="schedule" title="Approved base schedule" description="Upload planned activities, dates, dependencies and milestones. PDF, spreadsheet or CSV export." />
+      <SourceImport purpose="contract" title="Contract or MCA" description="Upload the signed contract, concession agreement and its obligations." /></>}
       <SourceImport purpose="dpr" title="Detailed project report" description="Upload the DPR containing work scope, locations, quantities and technical details." />
     </div>
     <p role="status">{message}</p>
@@ -299,7 +299,9 @@ export function BaselineSetup() {
       })
     }}>Start from current approved schedule</button>}
     <BaselineReview draft={editor} setDraft={setEditor} />
-    <button onClick={() => run(async () => { await command('baseline', editor); setMessage('Reviewed baseline published.') })}>Publish reviewed baseline</button>
+    {!editor.activities.length && <p>Collect the extracted schedule activities or add an activity from a reviewed source.</p>}
+    {!editor.note.trim() && <p>Enter an approval note before publishing.</p>}
+    <button disabled={busy || !editor.activities.length || !editor.note.trim()} onClick={() => run(async () => { await command('baseline', { ...editor, note: editor.note.trim() }); setMessage('Reviewed baseline published.') })}>Publish reviewed baseline</button>
     {state?.schedules.map(s => <details key={s.id}><summary>{s.name} · approved by {s.actor} · {s.approved_at}</summary>
       <p>{s.note}</p><pre>{JSON.stringify(s.activities, null, 2)}</pre></details>)}
   </section></WorkspaceFrame>

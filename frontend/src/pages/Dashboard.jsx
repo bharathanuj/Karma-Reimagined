@@ -94,7 +94,7 @@ export default function Dashboard({ onNavigate, onOpenWorkspace }) {
   if (!computed) {
     if (state?.activities.length) return <div className="workspace"><section className="workspace-card">
       <h2>Risk assessment</h2><p>Calculate PRI from the current project factors to add its risk indicators.</p>
-      <button onClick={() => onNavigate('setup')}>Review risk factors</button>
+      <a href="#risk-assessment">Review risk factors</a>
     </section></div>
     return (
       <div style={{ padding: '80px 24px', textAlign: 'center' }}>

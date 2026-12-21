@@ -66,11 +66,24 @@ The gateway checks matching cached entries for configured models before making a
 
 ## Upload methods
 
-Tracker accepts approved schedules. Vendors accepts vendor progress trackers. Site Updates accepts dated site reports and evidence logs. Contracts & Claims provides separate contract and amendment uploads. Setup also exposes the approved schedule, contract and DPR scope imports. Extracted proposals require review before publication.
+Create or load a project through Workspace. Setup is the only tab until the project has a published baseline. Import the schedule, collect the extraction drafts, review at least one activity, enter your reviewer name and approval note, then publish.
+
+| Document or purpose | Before first publication | After publication |
+| --- | --- | --- |
+| Approved schedule or revision | Setup | Tracker, then review and publish in Setup |
+| Signed contract or MCA | Setup | Contracts & Claims |
+| Detailed project report (DPR) | Setup | Setup |
+| Vendor progress or resource tracker | After publication | Vendors |
+| Site report or inspection log for activity progress | After publication | Site Updates |
+| Photos or proof for a site submission | After publication | Attach to the submission in Site Updates |
+| Extension, variation or contract amendment | After publication | Contracts & Claims, amendment import |
+| Report for the seven PRI risk factors and dated events | After publication | Dashboard, Project risk assessment |
+
+Setup lists extraction jobs and retained extracted documents in the source register. Site proof is also linked from its submission. PRI document results are tracked in the risk history on Dashboard.
 
 See [faculty verification and system design review](docs/FACULTY_QA_AND_DESIGN_REVIEW.md) for the tested document outcomes, browser coverage and production limitations.
 
-Select a method on Setup or Upload before dropping a file. The multipart POST /api/document/process accepts file and method. The default is hybrid. Both return the existing dashboard response shape and only supported factors should be populated. The dashboard applies returned values to untouched defaults and adds extracted events. Use the benchmark below for comparisons to avoid double updates.
+For PRI extraction, select a method in the Dashboard risk assessment before dropping a file. The multipart POST /api/document/process accepts file and method. The default is hybrid. Both return the existing dashboard response shape and only supported factors should be populated. The dashboard applies returned values to untouched defaults and adds extracted events. Use the benchmark below for comparisons to avoid double updates.
 
 * **hybrid** reads UTF-8 TXT/CSV, DOCX body paragraphs and tables, XLSX cells with saved values, and PDF text. Sparse PDF pages and pages with external objects also go to a vision model. Office drawings, embedded charts and formulas without saved results may be missed. Evidence summaries reduce text over 6,000 characters before final extraction. Limits are 8 MiB per file, 40 MiB expanded Office data, 72,000 extracted characters, 60 PDF pages and 12 vision pages. Split larger inputs.
 * **direct** sends the original PDF, DOCX or XLSX bytes as a base64 file part to a hosted chat endpoint supporting that format. The documented Gemini and OpenRouter paths accept direct PDF only. For Word and Excel use hybrid or export to PDF. UTF-8 TXT/CSV goes directly as full text up to 6,000 characters. Direct mode bypasses local document parsing and summarization. For short text the two paths use essentially the same source, so a comparison on text cannot establish PDF or Office accuracy. Provider support for one file type does not imply support for others.
